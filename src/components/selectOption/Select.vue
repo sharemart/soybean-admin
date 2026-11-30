@@ -20,6 +20,7 @@ interface Props {
   disabled?: boolean;
   pageSize?: number;
   hasMore?: boolean;
+  loadMoreOnSearch?: boolean;
 }
 
 // ✅ 禁用自动属性继承，手动控制
@@ -37,7 +38,8 @@ const props = withDefaults(defineProps<Props>(), {
   iconClass: '',
   disabled: false,
   pageSize: 20,
-  hasMore: true
+  hasMore: true,
+  loadMoreOnSearch: false
 });
 
 const emit = defineEmits<{
@@ -93,7 +95,7 @@ const displayOptions = computed(() => {
 });
 
 const showMoreTip = computed(() => {
-  return !search.value && props.hasMore;
+  return props.hasMore && (!search.value || props.loadMoreOnSearch);
 });
 
 const showNoMore = computed(() => {
@@ -130,7 +132,7 @@ const updatePosition = () => {
 };
 
 const loadNextPage = async () => {
-  if (!props.hasMore || search.value || loadingMore.value || props.disabled) return;
+  if (!props.hasMore || (search.value && !props.loadMoreOnSearch) || loadingMore.value || props.disabled) return;
 
   loadingMore.value = true;
   currentPage.value += 1;
@@ -139,7 +141,7 @@ const loadNextPage = async () => {
 };
 
 const handleDropdownScroll = () => {
-  if (!dropdownPanelRef.value || search.value) return;
+  if (!dropdownPanelRef.value || (search.value && !props.loadMoreOnSearch)) return;
   const { scrollTop, scrollHeight, clientHeight } = dropdownPanelRef.value;
   if (scrollTop + clientHeight + 20 >= scrollHeight) {
     loadNextPage();

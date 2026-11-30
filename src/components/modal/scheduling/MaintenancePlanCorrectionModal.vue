@@ -661,6 +661,7 @@ watch(actionModalShow, val => {
                   icon-class="text-indigo-500"
                   placeholder="请选择目标电梯"
                   remote
+                  load-more-on-search
                   :has-more="elevatorHasMore"
                   @search="handleElevatorSearch"
                   @load-more="loadMore"

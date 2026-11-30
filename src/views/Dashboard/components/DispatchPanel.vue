@@ -6,7 +6,8 @@ import type { MaintainerLocationItem } from '@/service/api/screen/screen.d';
 
 declare global {
   interface Window {
-    TMap?: any;
+    AMap?: any;
+    _AMapSecurityConfig?: { securityJsCode: string };
   }
 }
 
@@ -18,7 +19,7 @@ const errorText = ref('');
 const selectedPerson = ref<MaintainerLocationItem | null>(null);
 
 let map: any = null;
-let markers: any = null;
+let markers: any[] = [];
 let resizeObserver: ResizeObserver | null = null;
 
 /** ===== 列表滚动参数 ===== */
@@ -42,33 +43,37 @@ const hasCoordinates = (person: MaintainerLocationItem) => {
   return Number.isFinite(longitude) && Number.isFinite(latitude) && longitude !== 0 && latitude !== 0;
 };
 
-const loadTMapScript = () =>
+const loadAMapScript = () =>
   new Promise<void>((resolve, reject) => {
-    if (window.TMap) {
+    if (window.AMap) {
       resolve();
       return;
     }
 
-    const existingScript = document.querySelector('script[src*="map.qq.com/api/gljs"]');
+    const existingScript = document.querySelector('script[src*="webapi.amap.com/maps"]');
     if (existingScript) {
       const timer = window.setInterval(() => {
-        if (window.TMap) {
+        if (window.AMap) {
           window.clearInterval(timer);
           resolve();
         }
       }, 100);
       window.setTimeout(() => {
         window.clearInterval(timer);
-        if (!window.TMap) reject(new Error('腾讯地图脚本加载超时'));
+        if (!window.AMap) reject(new Error('高德地图脚本加载超时'));
       }, 15000);
       return;
     }
 
+    window._AMapSecurityConfig = {
+      securityJsCode: import.meta.env.VITE_AMAP_SECURITY_CODE
+    };
+
     const script = document.createElement('script');
-    script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${import.meta.env.VITE_MAP_KEY}`;
+    script.src = `https://webapi.amap.com/maps?v=2.0&key=${import.meta.env.VITE_AMAP_KEY}`;
     script.async = true;
-    script.onload = () => (window.TMap ? resolve() : reject(new Error('腾讯地图初始化失败')));
-    script.onerror = () => reject(new Error('腾讯地图脚本加载失败'));
+    script.onload = () => (window.AMap ? resolve() : reject(new Error('高德地图初始化失败')));
+    script.onerror = () => reject(new Error('高德地图脚本加载失败'));
     document.head.appendChild(script);
   });
 
@@ -122,66 +127,48 @@ const personIcon = (name: string, stale: boolean) => {
 };
 
 const renderMarkers = (fitView = false) => {
-  if (!map || !window.TMap) return;
+  if (!map || !window.AMap) return;
 
   const validPeople = locatedPeople.value;
-  markers?.setMap?.(null);
-  const styles: Record<string, unknown> = {};
-  const geometries = validPeople.map(person => {
-    const styleId = `person-${person.user_id}`;
+  markers.forEach(marker => marker.remove());
+  markers = validPeople.map(person => {
     const markerWidth = getPersonLabelWidth(person.realname);
-    styles[styleId] = new window.TMap.MarkerStyle({
-      width: markerWidth,
-      height: 48,
-      anchor: { x: markerWidth / 2, y: 46 },
-      src: personIcon(person.realname, person.is_stale)
+    const marker = new window.AMap.Marker({
+      map,
+      position: new window.AMap.LngLat(Number(person.longitude), Number(person.latitude)),
+      icon: personIcon(person.realname, person.is_stale),
+      offset: new window.AMap.Pixel(-markerWidth / 2, -46),
+      zIndex: person.is_stale ? 100 : 200,
+      cursor: 'pointer'
     });
-    return {
-      id: styleId,
-      position: new window.TMap.LatLng(Number(person.latitude), Number(person.longitude)),
-      styleId,
-      properties: { person },
-      zIndex: person.is_stale ? 1 : 2
-    };
-  });
-
-  markers = new window.TMap.MultiMarker({
-    map,
-    styles,
-    geometries
-  });
-
-  markers.on('click', (event: any) => {
-    selectedPerson.value = event.geometry?.properties?.person ?? null;
+    marker.on('click', () => {
+      selectedPerson.value = person;
+    });
+    return marker;
   });
 
   if (fitView && validPeople.length) {
     if (validPeople.length === 1) {
-      map.setCenter(new window.TMap.LatLng(Number(validPeople[0].latitude), Number(validPeople[0].longitude)));
+      map.setCenter(new window.AMap.LngLat(Number(validPeople[0].longitude), Number(validPeople[0].latitude)));
       map.setZoom(14);
     } else {
-      const bounds = new window.TMap.LatLngBounds();
-      validPeople.forEach(person =>
-        bounds.extend(new window.TMap.LatLng(Number(person.latitude), Number(person.longitude)))
-      );
-      map.fitBounds(bounds, { padding: 60 });
+      map.setFitView(markers, true, [60, 60, 60, 60], 17);
     }
   }
 };
 
 const initMap = async () => {
-  await loadTMapScript();
+  await loadAMapScript();
   await nextTick();
-  if (!mapRef.value || !window.TMap) return;
+  if (!mapRef.value || !window.AMap) return;
 
-  map = new window.TMap.Map(mapRef.value, {
-    center: new window.TMap.LatLng(23.135, 113.98),
+  map = new window.AMap.Map(mapRef.value, {
+    center: new window.AMap.LngLat(113.98, 23.135),
     zoom: 11,
     pitch: 0,
     rotation: 0,
-    showControl: false,
     viewMode: '2D',
-    mapStyleId: 'style1'
+    mapStyle: 'amap://styles/darkblue'
   });
   map.on('click', () => (selectedPerson.value = null));
   mapLoading.value = false;
@@ -217,7 +204,7 @@ onMounted(async () => {
     await loadPeople();
   } catch (error) {
     mapLoading.value = false;
-    errorText.value = '腾讯地图加载失败，请检查地图 Key 或网络连接';
+    errorText.value = '高德地图加载失败，请检查地图 Key 与安全密钥或网络连接';
     console.error('初始化维保人员地图失败', error);
   }
   resizeObserver = new ResizeObserver(() => map?.resize?.());
@@ -226,9 +213,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   resizeObserver?.disconnect();
-  markers?.setMap?.(null);
+  markers.forEach(marker => marker.remove());
   map?.destroy?.();
-  markers = null;
+  markers = [];
   map = null;
 });
 
@@ -801,6 +788,17 @@ defineExpose({ refresh });
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1024px) {
+  .dispatch-map {
+    min-height: 220px;
+  }
+  .people-head,
+  .people-row {
+    gap: 8px;
+    padding: 0 8px;
   }
 }
 

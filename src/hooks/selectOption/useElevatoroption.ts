@@ -40,6 +40,7 @@ export function useElevatorSelector() {
 
   const currentPage = ref(1);
   const pageSize = ref(20);
+  const searchKeyword = ref('');
 
   const elevatorOptions = computed<ElevatorOption[]>(() => {
     return elevatorList.value.map(item => ({
@@ -76,6 +77,7 @@ export function useElevatorSelector() {
   };
 
   const handleSearch = (keyword: string) => {
+    searchKeyword.value = keyword;
     fetchElevatorListData({
       elevator_name: keyword,
       page: 1,
@@ -86,6 +88,7 @@ export function useElevatorSelector() {
   const loadMore = () => {
     if (!hasMore.value || elevatorLoading.value) return;
     fetchElevatorListData({
+      elevator_name: searchKeyword.value || undefined,
       page: currentPage.value + 1,
       limit: pageSize.value
     });

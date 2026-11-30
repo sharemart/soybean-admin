@@ -513,6 +513,26 @@ onUnmounted(() => {
   font-size: 10px;
 }
 
+/* ================== 平板适配 ================== */
+@media (max-width: 1024px) {
+  .chart-row {
+    height: 96px;
+  }
+  .chart-area {
+    width: 96px;
+    height: 96px;
+  }
+  .overlay-rate {
+    font-size: 18px;
+  }
+  .kpi-value {
+    font-size: 17px;
+  }
+  .cards-grid {
+    gap: 6px;
+  }
+}
+
 /* ================== 屏幕极矮时的极限自适应 ================== */
 @media (max-height: 750px) {
   .chart-row {

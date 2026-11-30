@@ -104,11 +104,11 @@ watch(
         <ShieldAlert class="text-amber-500" :size="24" />
         <div>
           <h4 class="text-sm font-bold">智能预警监控</h4>
-          <p class="text-[10px] text-slate-500">共检测到 {{ warnings.length }} 项周期性潜在隐患</p>
+          <p class="text-slate-500 text-[10px]">共检测到 {{ warnings.length }} 项周期性潜在隐患</p>
         </div>
       </div>
       <button
-        class="border border-slate-200 rounded-xl bg-white px-4 py-2 text-[10px] font-black uppercase transition-all dark:border-slate-700 dark:bg-slate-800 hover:bg-sky-500 hover:text-white"
+        class="border border-slate-200 rounded-xl bg-white px-4 py-2 font-black uppercase transition-all text-[10px] dark:border-slate-700 dark:bg-slate-800 hover:bg-sky-500 hover:text-white"
       >
         一键导出预警周报
       </button>
@@ -120,7 +120,7 @@ watch(
       <table class="w-full text-left">
         <thead>
           <tr
-            class="border-b border-slate-100 bg-slate-50 text-[10px] text-slate-400 font-black tracking-widest uppercase dark:border-slate-800 dark:bg-slate-900/50"
+            class="border-b border-slate-100 bg-slate-50 text-slate-400 font-black tracking-widest uppercase text-[10px] dark:border-slate-800 dark:bg-slate-900/50"
           >
             <th class="px-6 py-4 text-left">预警类型</th>
             <th class="px-6 py-4 text-left">最新推送时间</th>
@@ -145,7 +145,7 @@ watch(
                 </div>
                 <div>
                   <p class="text-sm text-slate-700 font-bold dark:text-slate-200">{{ w.trouble_name }}</p>
-                  <p class="text-[9px] text-slate-400 font-mono uppercase">CODE: {{ w.trouble_code }}</p>
+                  <p class="text-slate-400 font-mono uppercase text-[9px]">CODE: {{ w.trouble_code }}</p>
                 </div>
               </div>
             </td>
@@ -164,34 +164,43 @@ watch(
             </td>
 
             <td class="px-6 py-4 text-center">
-              <span class="text-[10px] text-sky-500 font-bold">待处理</span>
+              <span class="text-sky-500 font-bold text-[10px]">待处理</span>
             </td>
 
             <td class="px-6 py-4 text-right">
               <div class="inline-flex items-center gap-0.5">
                 <button
-                  class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] text-indigo-500 font-bold tracking-wide transition-all hover:bg-indigo-500/10 hover:text-indigo-600"
+                  class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-indigo-500 font-bold tracking-wide transition-all text-[10px] hover:bg-indigo-500/10 hover:text-indigo-600"
                   @click="viewTimeline(w)"
                 >
                   <Clock :size="12" />
                   时间线
                 </button>
-                <span class="text-[8px] text-slate-300">·</span>
+                <span class="text-slate-300 text-[8px]">·</span>
                 <button
-                  class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] text-amber-500 font-bold tracking-wide transition-all hover:bg-amber-500/10 hover:text-amber-600"
+                  class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-amber-500 font-bold tracking-wide transition-all text-[10px] hover:bg-amber-500/10 hover:text-amber-600"
                   @click="viewTrend(w)"
                 >
                   <TrendingUp :size="12" />
                   抖动趋势
                 </button>
-                <span class="text-[8px] text-slate-300">·</span>
+                <span class="text-slate-300 text-[8px]">·</span>
                 <button
-                  class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] text-sky-500 font-bold tracking-wide transition-all hover:bg-sky-500/10 hover:text-sky-600"
+                  class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sky-500 font-bold tracking-wide transition-all text-[10px] hover:bg-sky-500/10 hover:text-sky-600"
                   @click="viewDetail(w)"
                 >
                   查看记录
                   <ExternalLink :size="11" />
                 </button>
+              </div>
+            </td>
+          </tr>
+
+          <tr v-if="loading">
+            <td colspan="5" class="py-10">
+              <div class="flex items-center justify-center gap-2 text-slate-400">
+                <div class="h-4 w-4 animate-spin border-2 border-indigo-500 border-t-transparent rounded-full" />
+                <span class="text-sm">加载中...</span>
               </div>
             </td>
           </tr>

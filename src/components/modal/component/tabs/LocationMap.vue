@@ -7,14 +7,13 @@ import { useAreaSelector } from '@/utils/composables/useAreaSelector';
 
 declare global {
   interface Window {
-    TMap: any;
-    qq: any;
+    AMap: any;
+    _AMapSecurityConfig?: { securityJsCode: string };
   }
 }
 
 interface Props {
   formData: Record<string, any>;
-  tmapKey?: string;
 }
 
 const emit = defineEmits<{
@@ -22,8 +21,7 @@ const emit = defineEmits<{
 }>();
 
 const props = withDefaults(defineProps<Props>(), {
-  formData: () => ({}),
-  tmapKey: import.meta.env.VITE_MAP_KEY
+  formData: () => ({})
 });
 
 const message = useMessage();
@@ -53,7 +51,7 @@ const {
 
 const mapContainer = ref<HTMLDivElement | null>(null);
 let map: any = null;
-let markers: any = null;
+let marker: any = null;
 let geocoder: any = null;
 
 const loading = reactive({
@@ -72,32 +70,42 @@ const convertLatLngToAddressSs = () => {
 };
 
 const updateMapPosition = (lat: number, lng: number) => {
-  if (!map || !markers || !window.TMap) return;
+  if (!map || !marker || !window.AMap) return;
   try {
-    const point = new window.TMap.LatLng(lat, lng);
+    const point = new window.AMap.LngLat(lng, lat);
     map.setCenter(point);
-    markers.updateGeometries([{ id: 'main', position: point }]);
+    marker.setPosition(point);
   } catch (err) {}
 };
+
+const geocodeAddress = (address: string): Promise<{ lat: number; lng: number } | null> =>
+  new Promise(resolve => {
+    if (!geocoder) return resolve(null);
+    geocoder.getLocation(address, (status: string, result: any) => {
+      const location = result?.geocodes?.[0]?.location;
+      if (status === 'complete' && location) {
+        resolve({ lat: location.getLat(), lng: location.getLng() });
+      } else {
+        resolve(null);
+      }
+    });
+  });
 
 const jumpToAddress = async (address: string) => {
   if (!geocoder || !address || lockAutoJump.value) return;
   try {
-    const res = await geocoder.getLocation({ address });
-    if (res.status === 0 && res.result) {
-      const p = res.result.location;
-      updateMapPosition(p.getLat(), p.getLng());
-    }
+    const p = await geocodeAddress(address);
+    if (p) updateMapPosition(p.lat, p.lng);
   } catch {}
 };
 
 // 【修复】安全加载地图脚本
-const loadTMapScript = () => {
+const loadAMapScript = () => {
   return new Promise<void>((resolve, reject) => {
-    if (window.TMap) return resolve();
-    if (document.querySelector('script[src*="map.qq.com/api/gljs"]')) {
+    if (window.AMap) return resolve();
+    if (document.querySelector('script[src*="webapi.amap.com/maps"]')) {
       const check = setInterval(() => {
-        if (window.TMap) {
+        if (window.AMap) {
           clearInterval(check);
           loading.mapLoading = false;
           resolve();
@@ -107,8 +115,11 @@ const loadTMapScript = () => {
     }
 
     loading.mapLoading = true;
+    window._AMapSecurityConfig = {
+      securityJsCode: import.meta.env.VITE_AMAP_SECURITY_CODE
+    };
     const script = document.createElement('script');
-    script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${import.meta.env.VITE_MAP_KEY}&libraries=service`;
+    script.src = `https://webapi.amap.com/maps?v=2.0&key=${import.meta.env.VITE_AMAP_KEY}&plugin=AMap.Geocoder`;
     script.onload = () => {
       loading.mapLoading = false;
       setTimeout(resolve, 200);
@@ -133,7 +144,6 @@ const initMap = async () => {
 
   await new Promise(r => setTimeout(r, 100));
 
-  const TMap = window.TMap;
   const lat = Number(localFormData.latitude) || 39.908823;
   const lng = Number(localFormData.longitude) || 116.39747;
 
@@ -141,25 +151,24 @@ const initMap = async () => {
   if (map) {
     map.destroy();
     map = null;
-    markers = null;
+    marker = null;
   }
 
-  map = new TMap.Map(el, {
-    center: new TMap.LatLng(lat, lng),
+  map = new window.AMap.Map(el, {
+    center: new window.AMap.LngLat(lng, lat),
     zoom: 16,
-    zoomControl: true,
-    scaleControl: true
+    viewMode: '2D'
   });
 
-  markers = new TMap.MultiMarker({
+  marker = new window.AMap.Marker({
     map,
-    geometries: [{ id: 'main', position: new TMap.LatLng(lat, lng) }]
+    position: new window.AMap.LngLat(lng, lat)
   });
-  geocoder = new TMap.service.Geocoder();
+  geocoder = new window.AMap.Geocoder();
 
-  map.on('click', evt => {
-    const pos = evt.latLng;
-    markers.updateGeometries([{ id: 'main', position: pos }]);
+  map.on('click', (evt: any) => {
+    const pos = evt.lnglat;
+    marker.setPosition(pos);
     localFormData.latitude = pos.getLat().toFixed(6);
     localFormData.longitude = pos.getLng().toFixed(6);
     convertLatLngToAddressSs();
@@ -173,12 +182,11 @@ const resolveAddress = async (address: string) => {
   if (!geocoder || !address) return;
   loading.addressResolve = true;
   try {
-    const res = await geocoder.getLocation({ address });
-    if (res.status === 0 && res.result) {
-      const p = res.result.location;
-      updateMapPosition(p.getLat(), p.getLng());
-      localFormData.latitude = p.getLat().toFixed(6);
-      localFormData.longitude = p.getLng().toFixed(6);
+    const p = await geocodeAddress(address);
+    if (p) {
+      updateMapPosition(p.lat, p.lng);
+      localFormData.latitude = p.lat.toFixed(6);
+      localFormData.longitude = p.lng.toFixed(6);
       convertLatLngToAddressSs();
       emit('update:formData', { ...localFormData });
       message.success('定位成功');
@@ -217,16 +225,22 @@ const resetForm = () => {
 
 // 逆地址解析
 const reverseGeocode = async (lat: number, lng: number) => {
-  if (!window.TMap) return;
-  const geocoder = new TMap.service.Geocoder();
+  if (!window.AMap) return;
+  const geocoder = new window.AMap.Geocoder();
 
   try {
-    const res = await geocoder.getAddress({
-      location: new TMap.LatLng(lat, lng)
+    const regeocode = await new Promise<any>((resolve, reject) => {
+      geocoder.getAddress([lng, lat], (status: string, result: any) => {
+        if (status === 'complete' && result?.regeocode) {
+          resolve(result.regeocode);
+        } else {
+          reject(new Error(status));
+        }
+      });
     });
 
-    if (res.status === 0 && res.result.address_component) {
-      const { province, city, district } = res.result.address_component;
+    if (regeocode.addressComponent) {
+      const { province, city, district } = regeocode.addressComponent;
 
       localFormData.provinceName = province;
       localFormData.cityName = city;
@@ -390,7 +404,7 @@ const initFormFromProps = async (val: any) => {
     const filled = area ? await fillAreaOptions(area, current) : false;
     if (!current()) return;
 
-    await loadTMapScript();
+    await loadAMapScript();
     if (!current()) return;
     await initMap();
     if (!current()) return;

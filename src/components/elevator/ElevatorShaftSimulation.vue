@@ -10,6 +10,8 @@ interface Props {
   load?: number;
   totalFloor?: number;
   undergroundFloorCount?: number;
+  floors?: Array<{ actual: number; display: string }>;
+  system?: number;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -18,17 +20,41 @@ const props = withDefaults(defineProps<Props>(), {
   speed: 0,
   load: 0,
   totalFloor: 10,
-  undergroundFloorCount: 2
+  undergroundFloorCount: 2,
+  floors: () => [],
+  system: 3
 });
 
 // ===================== 楼层相关计算 =====================
+// 接口是否提供了物理楼层与逻辑名称映射
+const hasFloorsData = computed(() => Array.isArray(props.floors) && props.floors.length > 0);
+
+// 井道最低层（接口数据优先，否则回退到原逻辑）
+const minLevel = computed(() => {
+  if (hasFloorsData.value) {
+    return Math.min(...props.floors.map(f => f.actual));
+  }
+  return -props.undergroundFloorCount;
+});
+
+// 井道最高层（接口数据优先，否则回退到原逻辑）
+const maxLevel = computed(() => {
+  if (hasFloorsData.value) {
+    return Math.max(...props.floors.map(f => f.actual));
+  }
+  return props.totalFloor;
+});
+
 const autoStep = computed(() => {
-  const totalAllFloor = props.totalFloor + props.undergroundFloorCount;
+  const totalAllFloor = hasFloorsData.value ? props.floors.length : props.totalFloor + props.undergroundFloorCount;
   if (totalAllFloor <= 10) return 1;
   return 3;
 });
 
 const floorList = computed(() => {
+  if (hasFloorsData.value) {
+    return props.floors.map(f => f.actual).sort((a, b) => b - a);
+  }
   const minFloor = -props.undergroundFloorCount;
   const maxFloor = props.totalFloor;
   const floors: number[] = [];
@@ -40,8 +66,8 @@ const floorList = computed(() => {
 
 // 【修复】确保始终返回 boolean
 const shouldShowFloorLabel = (floor: number): boolean => {
-  const minFloor = -props.undergroundFloorCount;
-  const maxFloor = props.totalFloor;
+  const minFloor = minLevel.value;
+  const maxFloor = maxLevel.value;
   const step = autoStep.value;
   const currentFloor = props.currentFloor;
 
@@ -54,21 +80,30 @@ const shouldShowFloorLabel = (floor: number): boolean => {
 };
 
 const formatFloorLabel = (floor: number) => {
+  if (hasFloorsData.value) {
+    const matched = props.floors.find(f => f.actual === floor);
+    if (matched) return matched.display;
+  }
   if (floor <= 0) return `B${Math.abs(floor)}`;
   return `${floor}F`;
 };
 
 const displayFloor = computed(() => {
-  return props.currentFloor + 1;
+  if (hasFloorsData.value) {
+    const matched = props.floors.find(f => f.actual === props.currentFloor);
+    if (matched) return matched.display;
+  }
+  // 无接口 floors 数据时：仅浅水系统(system=3)才 +1，其余系统不加
+  return props.system === 3 ? props.currentFloor + 1 : props.currentFloor;
 });
 
 // 轿厢位置计算（精确边界处理）
 const getCarPosition = (floor: number) => {
-  const minFloor = -props.undergroundFloorCount;
-  const maxFloor = props.totalFloor;
+  const minFloor = minLevel.value;
+  const maxFloor = maxLevel.value;
   const totalLevels = maxFloor - minFloor;
 
-  const percent = (floor - minFloor) / totalLevels;
+  const percent = totalLevels === 0 ? 0 : (floor - minFloor) / totalLevels;
 
   // 轿厢高度占井道高度的比例（96px / 500px ≈ 19.2%）
   const carHeightPercent = 19.2;

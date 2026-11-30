@@ -13,8 +13,8 @@ import { useCompanySelector } from '@/hooks/selectOption/useCompanyManage';
 
 declare global {
   interface Window {
-    TMap: any;
-    qq: any;
+    AMap: any;
+    _AMapSecurityConfig?: { securityJsCode: string };
   }
 }
 
@@ -27,12 +27,10 @@ const props = withDefaults(
   defineProps<{
     isOpen: boolean;
     initialData?: any | null;
-    tmapKey?: string;
     companyId?: number;
   }>(),
   {
     initialData: null,
-    tmapKey: import.meta.env.VITE_MAP_KEY,
     companyId: 0
   }
 );
@@ -86,7 +84,7 @@ const message = useMessage();
 const isInitializing = ref(false);
 
 let map: any = null;
-let markers: any = null;
+let marker: any = null;
 let geocoder: any = null;
 const mapLoaded = ref(false);
 
@@ -115,7 +113,7 @@ const initMap = async () => {
   if (!mapContainer.value) return;
   await nextTick();
 
-  if (!window.TMap && !window.qq?.maps) {
+  if (!window.AMap) {
     message.error('地图加载失败');
     loading.mapLoading = false;
     return;
@@ -138,54 +136,39 @@ const initMap = async () => {
       }
     }
 
-    const TMap = window.TMap;
-    const center = new TMap.LatLng(lat, lng);
+    const center = new window.AMap.LngLat(lng, lat);
 
-    map = new TMap.Map(mapContainer.value, {
+    map = new window.AMap.Map(mapContainer.value, {
       center,
       zoom: 17,
-      rotation: 0,
-      zoomControl: true,
-      scaleControl: true,
-      scrollWheel: true,
-      passiveEvents: true
+      viewMode: '2D',
+      scrollWheel: true
     });
 
-    markers = new TMap.MultiMarker({
+    marker = new window.AMap.Marker({
       map,
-      geometries: [{ id: 'main', position: center }]
+      position: center,
+      draggable: true
     });
 
-    if (TMap.service?.Geocoder) {
-      geocoder = new TMap.service.Geocoder();
-    } else if (window.qq?.maps?.Geocoder) {
-      geocoder = new window.qq.maps.Geocoder();
-    }
+    geocoder = new window.AMap.Geocoder();
 
-    map.on(
-      'click',
-      (evt: any) => {
-        const latLng = evt.latLng || evt.latlng;
-        if (latLng) {
-          markers.updateGeometries([{ id: 'main', position: latLng, draggable: true }]);
-          formData.latitude = latLng.getLat().toFixed(6);
-          formData.longitude = latLng.getLng().toFixed(6);
-          formData.address_ss = `${formData.latitude},${formData.longitude}`;
-        }
-      },
-      { passive: true }
-    );
-
-    markers.on(
-      'drag',
-      (evt: any) => {
-        const latLng = evt.geometry.position;
-        formData.latitude = latLng.getLat().toFixed(6);
-        formData.longitude = latLng.getLng().toFixed(6);
+    map.on('click', (evt: any) => {
+      const lngLat = evt.lnglat;
+      if (lngLat) {
+        marker.setPosition(lngLat);
+        formData.latitude = lngLat.getLat().toFixed(6);
+        formData.longitude = lngLat.getLng().toFixed(6);
         formData.address_ss = `${formData.latitude},${formData.longitude}`;
-      },
-      { passive: true }
-    );
+      }
+    });
+
+    marker.on('dragend', (evt: any) => {
+      const lngLat = evt.target.getPosition();
+      formData.latitude = lngLat.getLat().toFixed(6);
+      formData.longitude = lngLat.getLng().toFixed(6);
+      formData.address_ss = `${formData.latitude},${formData.longitude}`;
+    });
 
     mapLoaded.value = true;
   } catch (error) {
@@ -196,19 +179,26 @@ const initMap = async () => {
   }
 };
 
-const loadTMapScript = () => {
+const loadAMapScript = () => {
   return new Promise<boolean>(resolve => {
-    if (window.TMap || window.qq?.maps) {
+    if (window.AMap) {
       resolve(true);
       return;
     }
 
     loading.mapLoading = true;
+    window._AMapSecurityConfig = {
+      securityJsCode: import.meta.env.VITE_AMAP_SECURITY_CODE
+    };
     const script = document.createElement('script');
-    script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${props.tmapKey}&libraries=service`;
+    script.src = `https://webapi.amap.com/maps?v=2.0&key=${import.meta.env.VITE_AMAP_KEY}&plugin=AMap.Geocoder`;
     script.onload = () => {
       loading.mapLoading = false;
       setTimeout(() => resolve(true), 500);
+    };
+    script.onerror = () => {
+      loading.mapLoading = false;
+      resolve(false);
     };
     document.body.appendChild(script);
   });
@@ -216,7 +206,7 @@ const loadTMapScript = () => {
 
 const updateMapMarker = (point: any) => {
   map.setCenter(point);
-  markers.updateGeometries([{ id: 'main', position: point, draggable: true }]);
+  marker.setPosition(point);
   formData.latitude = point.getLat().toFixed(6);
   formData.longitude = point.getLng().toFixed(6);
   formData.address_ss = `${formData.latitude},${formData.longitude}`;
@@ -228,10 +218,14 @@ const resolveAddress = async (address: string | string[]) => {
   const addr = Array.isArray(address) ? address.filter(Boolean).join('') : address;
 
   try {
-    if (geocoder.getLocation) {
-      const res = await geocoder.getLocation({ address: addr });
-      if (res?.result?.location) updateMapMarker(res.result.location);
-    }
+    const location = await new Promise<any>((resolve, reject) => {
+      geocoder.getLocation(addr, (status: string, result: any) => {
+        const loc = result?.geocodes?.[0]?.location;
+        if (status === 'complete' && loc) resolve(loc);
+        else reject(new Error(status));
+      });
+    });
+    updateMapMarker(location);
   } catch (error) {
     message.error(`地址解析失败${error}`);
   } finally {
@@ -373,8 +367,7 @@ const locateByCoordinates = () => {
     return;
   }
   try {
-    const TMap = window.TMap || window.qq.maps;
-    updateMapMarker(new TMap.LatLng(Number(formData.latitude), Number(formData.longitude)));
+    updateMapMarker(new window.AMap.LngLat(Number(formData.longitude), Number(formData.latitude)));
   } catch (error) {
     message.error(`坐标格式错误${error}`);
   }
@@ -434,7 +427,7 @@ const loadRegionData = async () => {
 
 // 5. 初始化地图
 const initializeMap = async () => {
-  await loadTMapScript();
+  await loadAMapScript();
   await nextTick();
   await initMap();
 };
@@ -544,7 +537,7 @@ onUnmounted(() => {
               <h3 class="text-xl text-slate-800 font-bold tracking-wide">
                 {{ props.initialData ? '编辑小区档案' : '录入新小区档案' }}
               </h3>
-              <p class="text-[10px] text-slate-400 tracking-[0.3em] font-mono">VILLAGE DATABASE</p>
+              <p class="text-slate-400 tracking-[0.3em] font-mono text-[10px]">VILLAGE DATABASE</p>
             </div>
           </div>
           <X class="cursor-pointer text-slate-400 hover:text-slate-700" :size="20" @click="handleClose" />
@@ -553,12 +546,12 @@ onUnmounted(() => {
         <div class="flex">
           <div class="max-h-[70vh] w-1/2 overflow-y-auto p-10 space-y-6">
             <div>
-              <p class="mb-2 text-[11px] text-slate-400 font-bold tracking-widest">小区全称 *</p>
+              <p class="mb-2 text-slate-400 font-bold tracking-widest text-[11px]">小区全称 *</p>
               <input v-model="formData.village_name" class="input" placeholder="请输入小区标准备案名称" />
             </div>
 
             <div>
-              <p class="mb-2 text-[11px] text-slate-400 font-bold tracking-widest">所属公司</p>
+              <p class="mb-2 text-slate-400 font-bold tracking-widest text-[11px]">所属公司</p>
               <select v-model="formData.company_id" class="input" :disabled="companyLoading">
                 <option v-for="item in companyOptions" :key="item.value" :value="item.value">
                   {{ item.label }}

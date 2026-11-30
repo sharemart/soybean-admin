@@ -610,6 +610,16 @@ defineExpose({ refresh });
   font-size: 10px;
 }
 
+@media (max-width: 1024px) {
+  .scroll-wrap {
+    height: 270px;
+  }
+  .company-head,
+  .company-row {
+    gap: 6px;
+  }
+}
+
 @media (max-width: 520px) {
   .company-head,
   .company-row {

@@ -292,4 +292,13 @@ onUnmounted(() => {
   font-size: 11px;
   padding: 10px 0;
 }
+
+@media (max-width: 1024px) {
+  .title-left strong {
+    font-size: 15px;
+  }
+  .village-row {
+    padding: 5px 8px;
+  }
+}
 </style>

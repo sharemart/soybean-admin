@@ -484,6 +484,19 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
+@media (max-width: 1024px) {
+  .summary-grid {
+    gap: 5px;
+  }
+  .summary-card {
+    padding: 7px 5px;
+  }
+  /* 平板下 .trend-panel 的 height:100% 失效，图表需用 min-height 兜底 */
+  .trend-chart {
+    min-height: 160px;
+  }
+}
+
 @media (max-width: 720px) {
   .summary-grid {
     grid-template-columns: repeat(2, 1fr);

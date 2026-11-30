@@ -970,7 +970,7 @@ onUnmounted(() => {
 }
 
 /* 1024 宽：仍保持三列驾驶舱，只压缩顶栏、列宽和卡片，避免在这一档折行 */
-@media (max-width: 1200px) {
+@media (max-width: 1100px) {
   .dashboard-shell {
     --topbar-h: 58px;
     --content-gap: 6px;

@@ -6,7 +6,8 @@ import type { ElevatorMapItem } from '@/service/api/screen/screen.d';
 
 declare global {
   interface Window {
-    TMap?: any;
+    AMap?: any;
+    _AMapSecurityConfig?: { securityJsCode: string };
   }
 }
 
@@ -28,7 +29,7 @@ const selectedPoint = ref<MapPoint | null>(null);
 const elevators = ref<ElevatorMapItem[]>([]);
 
 let map: any = null;
-let markers: any = null;
+let markers: any[] = [];
 let resizeObserver: ResizeObserver | null = null;
 let zoomTimer: number | null = null;
 let destroyed = false;
@@ -54,36 +55,40 @@ const hasCoordinates = (item: ElevatorMapItem) => {
   return Number.isFinite(longitude) && Number.isFinite(latitude) && longitude !== 0 && latitude !== 0;
 };
 
-const loadTMapScript = () =>
+const loadAMapScript = () =>
   new Promise<void>((resolve, reject) => {
-    if (window.TMap) {
+    if (window.AMap) {
       resolve();
       return;
     }
 
-    const existingScript = document.querySelector('script[src*="map.qq.com/api/gljs"]');
+    const existingScript = document.querySelector('script[src*="webapi.amap.com/maps"]');
     if (existingScript) {
       const timer = window.setInterval(() => {
-        if (window.TMap) {
+        if (window.AMap) {
           window.clearInterval(timer);
           resolve();
         }
       }, 100);
       window.setTimeout(() => {
         window.clearInterval(timer);
-        if (!window.TMap) reject(new Error('腾讯地图脚本加载超时'));
+        if (!window.AMap) reject(new Error('高德地图脚本加载超时'));
       }, 15000);
       return;
     }
 
+    window._AMapSecurityConfig = {
+      securityJsCode: import.meta.env.VITE_AMAP_SECURITY_CODE
+    };
+
     const script = document.createElement('script');
-    script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${import.meta.env.VITE_MAP_KEY}`;
+    script.src = `https://webapi.amap.com/maps?v=2.0&key=${import.meta.env.VITE_AMAP_KEY}`;
     script.async = true;
     script.onload = () => {
-      if (window.TMap) resolve();
-      else reject(new Error('腾讯地图初始化失败'));
+      if (window.AMap) resolve();
+      else reject(new Error('高德地图初始化失败'));
     };
-    script.onerror = () => reject(new Error('腾讯地图脚本加载失败'));
+    script.onerror = () => reject(new Error('高德地图脚本加载失败'));
     document.head.appendChild(script);
   });
 
@@ -131,7 +136,7 @@ const groupPoints = (list: ElevatorMapItem[]) => {
   });
   return [...groups.entries()].map(([id, items]) => ({
     id,
-    position: new window.TMap!.LatLng(Number(items[0].latitude), Number(items[0].longitude)),
+    position: new window.AMap!.LngLat(Number(items[0].longitude), Number(items[0].latitude)),
     items
   }));
 };
@@ -150,7 +155,7 @@ const buildDisplayPoints = (): DisplayPoint[] => {
   if (zoom >= 15) {
     return elevators.value.filter(hasCoordinates).map((item, index) => ({
       id: `elevator-${item.elevator_id}-${index}`,
-      position: new window.TMap!.LatLng(Number(item.latitude), Number(item.longitude)),
+      position: new window.AMap!.LngLat(Number(item.longitude), Number(item.latitude)),
       items: [item],
       isCluster: false
     }));
@@ -183,7 +188,7 @@ const buildDisplayPoints = (): DisplayPoint[] => {
     const total = cluster.items.length;
     return {
       id: `${cluster.sumLat.toFixed(4)}_${cluster.sumLng.toFixed(4)}`,
-      position: new window.TMap!.LatLng(cluster.sumLat / total, cluster.sumLng / total),
+      position: new window.AMap!.LngLat(cluster.sumLng / total, cluster.sumLat / total),
       items: cluster.items,
       isCluster: total > 1
     };
@@ -191,69 +196,62 @@ const buildDisplayPoints = (): DisplayPoint[] => {
 };
 
 const renderMarkers = (fitView = false) => {
-  if (!map || !window.TMap) return;
-  const points = buildDisplayPoints();
+  if (!map || !window.AMap) return;
 
-  markers?.setMap?.(null);
-  const styles: Record<string, unknown> = {};
-  const geometries = points.map(point => {
-    const styleId = point.isCluster ? `cluster-${point.id}` : `marker-${point.id}`;
-    const clusterSize = point.isCluster ? getClusterIconSize(point.items.length) : 0;
-    styles[styleId] = new window.TMap.MarkerStyle({
-      width: point.isCluster ? clusterSize : 28,
-      height: point.isCluster ? clusterSize : 34,
-      anchor: point.isCluster ? { x: clusterSize / 2, y: clusterSize / 2 } : { x: 14, y: 32 },
-      src: point.isCluster ? clusterIcon(point.items.length, clusterSize) : markerIcon()
+  try {
+    const points = buildDisplayPoints();
+
+    markers.forEach(marker => marker.remove());
+    markers = points.map(point => {
+      const clusterSize = point.isCluster ? getClusterIconSize(point.items.length) : 0;
+      const marker = new window.AMap.Marker({
+        map,
+        position: point.position,
+        icon: point.isCluster ? clusterIcon(point.items.length, clusterSize) : markerIcon(),
+        offset: point.isCluster
+          ? new window.AMap.Pixel(-clusterSize / 2, -clusterSize / 2)
+          : new window.AMap.Pixel(-14, -32),
+        zIndex: point.isCluster ? 100 : 200,
+        cursor: 'pointer'
+      });
+      marker.on('click', () => {
+        if (point.isCluster) {
+          selectedPoint.value = null;
+          map.setCenter(point.position);
+          map.setZoom(Math.min((map.getZoom?.() ?? 10) + 2, 17));
+          return;
+        }
+
+        selectedPoint.value = point;
+      });
+      return marker;
     });
-    return {
-      id: point.id,
-      position: point.position,
-      styleId,
-      properties: { point },
-      zIndex: point.isCluster ? 1 : 2
-    };
-  });
 
-  markers = new window.TMap.MultiMarker({ map, styles, geometries });
-  markers.on('click', (event: any) => {
-    const point = event.geometry?.properties?.point as DisplayPoint | undefined;
-    if (!point) return;
-
-    if (point.isCluster) {
-      selectedPoint.value = null;
-      map.setCenter(point.position);
-      map.setZoom(Math.min((map.getZoom?.() ?? 10) + 2, 17));
-      return;
+    if (fitView && points.length) {
+      map.setFitView(markers, true, [55, 55, 55, 55], 17);
     }
-
-    selectedPoint.value = point;
-  });
-
-  if (fitView && points.length) {
-    const bounds = new window.TMap.LatLngBounds();
-    points.forEach(point => bounds.extend(point.position));
-    map.fitBounds(bounds, { padding: 55 });
+  } catch (error) {
+    console.error('渲染地图标记失败', error);
   }
 };
 
 const initMap = async () => {
-  await loadTMapScript();
-  if (destroyed || !mapRef.value || !window.TMap) return;
+  await loadAMapScript();
+  if (destroyed || !mapRef.value || !window.AMap) return;
 
-  map = new window.TMap.Map(mapRef.value, {
-    center: new window.TMap.LatLng(23.135, 113.98),
+  map = new window.AMap.Map(mapRef.value, {
+    center: new window.AMap.LngLat(113.98, 23.135),
     zoom: 8,
     pitch: 0,
     rotation: 0,
-    showControl: false,
     viewMode: '2D',
-    mapStyleId: 'style1'
+    mapStyle: 'amap://styles/darkblue'
   });
 
   map.on('click', () => {
     selectedPoint.value = null;
   });
-  map.on('zoom_changed', () => {
+  map.on('zoomend', () => {
     if (zoomTimer) window.clearTimeout(zoomTimer);
     zoomTimer = window.setTimeout(() => renderMarkers(), 120);
   });
@@ -289,8 +287,8 @@ const refresh = () => {
     .then(loadData)
     .catch(error => {
       mapLoading.value = false;
-      errorText.value = '腾讯地图加载失败，请检查地图 Key 或网络连接';
-      console.error('重新初始化腾讯地图失败', error);
+      errorText.value = '高德地图加载失败，请检查地图 Key 与安全密钥或网络连接';
+      console.error('重新初始化高德地图失败', error);
     });
 };
 
@@ -301,8 +299,8 @@ onMounted(async () => {
     await loadData();
   } catch (error) {
     mapLoading.value = false;
-    errorText.value = '腾讯地图加载失败，请检查地图 Key 或网络连接';
-    console.error('初始化腾讯地图失败', error);
+    errorText.value = '高德地图加载失败，请检查地图 Key 与安全密钥或网络连接';
+    console.error('初始化高德地图失败', error);
   }
   resizeObserver = new ResizeObserver(() => map?.resize?.());
   if (mapRef.value) resizeObserver.observe(mapRef.value);
@@ -312,9 +310,9 @@ onUnmounted(() => {
   destroyed = true;
   resizeObserver?.disconnect();
   if (zoomTimer) window.clearTimeout(zoomTimer);
-  markers?.setMap?.(null);
+  markers.forEach(marker => marker.remove());
   map?.destroy?.();
-  markers = null;
+  markers = [];
   map = null;
 });
 
@@ -350,7 +348,7 @@ defineExpose({ refresh });
         <div class="summary-heading">
           <span>实时监控节点</span>
           <i></i>
-          <small>腾讯地图</small>
+          <small>高德地图</small>
         </div>
         <div class="summary-value">
           {{ totalCount.toLocaleString() }}
@@ -744,6 +742,15 @@ defineExpose({ refresh });
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1024px) {
+  .map-area {
+    min-height: 220px;
+  }
+  .summary-value {
+    font-size: 22px;
   }
 }
 

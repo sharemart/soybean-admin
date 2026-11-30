@@ -57,9 +57,9 @@ const completedCounts = ref<number[]>([]);
 const updateTimeText = ref('');
 
 /** ===== 小组列表滚动参数 ===== */
- // 固定显示 5 条
- // 每条停留秒数
- // 最短滚动时长
+// 固定显示 5 条
+// 每条停留秒数
+// 最短滚动时长
 
 /** 是否滚动：数据超过 5 条才滚 */
 
@@ -539,6 +539,34 @@ defineExpose({ refresh: loadData });
 }
 .bar-chart {
   height: 210px;
+}
+
+@media (max-width: 1024px) {
+  .metric-grid {
+    gap: 6px;
+  }
+  .metric-card {
+    padding: 10px 6px;
+  }
+  .metric-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .metric-card b {
+    font-size: 19px;
+  }
+  .metric-card em {
+    font-size: 10px;
+  }
+  .bar-chart {
+    height: 170px;
+  }
+}
+
+@media (max-width: 900px) {
+  .bar-chart {
+    height: 200px;
+  }
 }
 
 @media (max-width: 520px) {

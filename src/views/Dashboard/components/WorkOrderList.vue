@@ -283,16 +283,34 @@ defineExpose({ refresh });
 </template>
 
 <style scoped>
+/* ================== 全局动态变量 (随视口宽度自动缩放) ================== */
 .panel {
+  /* 标题字号：最小13px，最大16px，随宽度流式变化 */
+  --fs-title: clamp(13px, 1.2vw, 16px);
+  /* 表头及正文字号：最小10px，最大12px */
+  --fs-body: clamp(10px, 0.9vw, 12px);
+  /* 时间字号：稍微小一点 */
+  --fs-time: clamp(9.5px, 0.8vw, 11px);
+  /* 标签字号 */
+  --fs-tag: clamp(9px, 0.8vw, 11px);
+  --fs-tiring: clamp(9px, 0.7vw, 10px);
+
+  /* 动态行高与间距 */
+  --row-min-h: clamp(28px, 2.5vw, 36px);
+  --row-gap: clamp(6px, 0.8vw, 10px);
+  --row-pad-x: clamp(4px, 0.6vw, 6px);
+
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 16px;
+  padding: clamp(10px, 1.2vw, 16px); /* 面板内边距动态缩放 */
   overflow: hidden;
   border: 1px solid rgba(20, 136, 190, 0.65);
   border-radius: 12px;
   background: linear-gradient(145deg, rgba(9, 25, 48, 0.96), rgba(6, 16, 33, 0.96));
 }
+
+/* ================== 标题栏区域 ================== */
 .panel-title,
 .title-left,
 .title-right,
@@ -306,16 +324,16 @@ defineExpose({ refresh });
   gap: 8px;
 }
 .title-left {
-  gap: 9px;
+  gap: clamp(6px, 0.8vw, 9px);
   min-width: 0;
 }
 .title-left strong {
-  font-size: 16px;
+  font-size: var(--fs-title);
   white-space: nowrap;
 }
 .title-icon {
-  width: 29px;
-  height: 29px;
+  width: clamp(24px, 2.2vw, 29px);
+  height: clamp(24px, 2.2vw, 29px);
   display: grid;
   place-items: center;
   color: #16d9ff;
@@ -324,10 +342,11 @@ defineExpose({ refresh });
 }
 .count-tag {
   color: #9fb2ca;
-  padding: 4px 8px;
+  padding: 2px 8px;
   border-radius: 10px;
   background: rgba(118, 146, 178, 0.18);
-  font-size: 12px;
+  font-size: var(--fs-count, var(--fs-body));
+  white-space: nowrap;
 }
 
 /* 头部右侧 */
@@ -337,13 +356,13 @@ defineExpose({ refresh });
 }
 .loading-tag {
   color: #16d9ff;
-  font-size: 12px;
-  padding: 3px 8px;
+  font-size: var(--fs-body);
+  padding: 2px 8px;
   border-radius: 10px;
   background: rgba(22, 217, 255, 0.08);
 }
 
-/* 筛选下拉 */
+/* 筛选下拉框 */
 .filter-box {
   position: relative;
   display: inline-flex;
@@ -352,12 +371,12 @@ defineExpose({ refresh });
 .filter-select {
   appearance: none;
   -webkit-appearance: none;
-  padding: 4px 22px 4px 10px;
+  padding: 3px 22px 3px 8px;
   color: #9fc2e0;
   border: 1px solid rgba(80, 130, 170, 0.5);
   border-radius: 10px;
   background: rgba(15, 35, 60, 0.8);
-  font-size: 12px;
+  font-size: var(--fs-body);
   outline: none;
   cursor: pointer;
   background-image:
@@ -370,12 +389,12 @@ defineExpose({ refresh });
     4px 4px;
   background-repeat: no-repeat;
 }
-.filter-select:hover {
+.filter-select:hover,
+.filter-select:focus {
   border-color: #16d9ff;
   color: #d8f2ff;
 }
 .filter-select:focus {
-  border-color: #16d9ff;
   box-shadow: 0 0 0 2px rgba(22, 217, 255, 0.15);
 }
 .filter-select option {
@@ -385,40 +404,41 @@ defineExpose({ refresh });
 
 .panel-rule {
   height: 1px;
-  margin: 9px 0 8px;
+  margin: clamp(6px, 0.8vw, 9px) 0;
   border-top: 1px dashed rgba(146, 179, 213, 0.48);
   flex-shrink: 0;
 }
 
+/* ================== 表格区域 ================== */
 .order-table {
   color: #6f88a5;
-  font-size: 12px;
+  font-size: var(--fs-body);
   display: flex;
   flex-direction: column;
-  flex: 1; /* 让它占满剩余高度 */
+  flex: 1;
   min-height: 0;
 }
 .table-head,
 .table-row {
   display: grid;
-  grid-template-columns: 1.8fr 1.1fr 0.9fr 0.8fr;
-  gap: 10px;
+  /* 调整列宽比例，让“电梯名称”更宽，避免换行 */
+  grid-template-columns: 1.6fr 1.2fr 0.9fr 0.9fr;
+  gap: var(--row-gap);
   min-width: 0;
 }
 .table-head {
-  padding: 0 6px 8px;
+  padding: 0 var(--row-pad-x) 6px;
   color: #b0c4da;
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs-body);
   letter-spacing: 0.3px;
   flex-shrink: 0;
 }
 .table-row {
-  min-height: 36px;
-  padding: 4px 6px;
+  min-height: var(--row-min-h);
+  padding: 4px var(--row-pad-x);
   align-items: center;
   border-radius: 7px;
-  border-top: none;
   transition: background 0.2s;
 }
 .table-row:nth-child(odd) {
@@ -432,29 +452,31 @@ defineExpose({ refresh });
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 时间与标签 */
 .time {
   color: #8299b2;
   font-family: monospace;
-  font-size: 11px;
+  font-size: var(--fs-time);
 }
 .tiring {
   display: inline-block;
-  margin-left: 4px;
-  padding: 1px 5px;
+  margin-left: 3px;
+  padding: 1px 4px;
   border-radius: 3px;
   color: #ff5a7a;
   background: rgba(255, 90, 122, 0.14);
-  font-size: 10px;
+  font-size: var(--fs-tiring);
   font-style: normal;
   vertical-align: 1px;
 }
 .status {
   display: inline-block;
-  padding: 3px 8px;
+  padding: 2px 6px;
   color: #9ab2cd;
   border: 1px solid currentColor;
   border-radius: 10px;
-  font-size: 11px;
+  font-size: var(--fs-tag);
   font-style: normal;
   white-space: nowrap;
 }
@@ -478,27 +500,55 @@ defineExpose({ refresh });
 /* 滚动容器 */
 .scroll-wrap {
   position: relative;
-  flex: 1; /* 撑满表格剩余部分 */
-  min-height: 0; /* 防止被内容撑开 */
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 .scroll-inner {
   will-change: transform;
-  /* 增加一点底部内边距，防止滚动时切边 */
-  padding-bottom: 10px;
+  padding-bottom: clamp(6px, 0.8vw, 10px);
 }
-
 .empty {
-  padding: 30px 0;
+  padding: 24px 0;
   text-align: center;
   color: #5e7c99;
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
-@media (max-width: 520px) {
+/* ================== 响应式断点兜底 ================== */
+/* 解决平板尺寸下，vw 计算可能偏大的问题 */
+@media (max-width: 1366px) {
+  .panel {
+    --fs-title: 14px;
+    --fs-body: 11.5px;
+    --fs-time: 10px;
+    --fs-tag: 10px;
+    --fs-tiring: 9px;
+    --row-gap: 8px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .panel {
+    --fs-title: 13.5px;
+    --fs-body: 11px;
+    --fs-time: 9.5px;
+    --fs-tag: 9.5px;
+    --row-gap: 6px;
+    --row-min-h: 30px;
+  }
+  /* 平板下调整列宽比例，给名称留出最大空间 */
   .table-head,
   .table-row {
-    grid-template-columns: 1.6fr 1fr 0.8fr 0.8fr;
+    grid-template-columns: 1.7fr 1.1fr 0.9fr 0.9fr;
+  }
+}
+
+@media (max-width: 768px) {
+  /* 极窄屏或特别小的平板竖屏，直接隐藏“发生时间”列，避免挤压 */
+  .table-head,
+  .table-row {
+    grid-template-columns: 2fr 1.2fr 0.8fr;
   }
   .table-head span:last-child,
   .table-row span:last-child {

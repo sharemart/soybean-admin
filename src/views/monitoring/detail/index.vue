@@ -517,6 +517,8 @@ onUnmounted(() => {
         :load="load"
         :total-floor="totalFloor"
         :underground-floor-count="undergroundFloorCount"
+        :floors="elevatorInfo.floors"
+        :system="liftInfo.system"
       />
 
       <div class="custom-scrollbar flex flex-col gap-6 overflow-y-auto text-left lg:col-span-9">
