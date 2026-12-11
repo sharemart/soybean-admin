@@ -491,7 +491,7 @@ export interface PersonnelWorkloadData {
   start_date: string;
   /** 统计结束日期 Y-m-d */
   end_date: string;
-  /** 维保员工作量（按完成台次倒序，最多200；无接单人的工单不计入） */
+  /** 维保员工作量（按完成台次倒序，最多200）。指定主负责人时记给主负责人，只指定副负责人时记给副负责人，都未指定时按接单人且无接单人不计入 */
   list: PersonnelWorkloadItem[];
 }
 

@@ -16,6 +16,10 @@ export interface GetElevatorListParams {
   group_id?: number | string;
   /** 维保公司ID（company_id3） */
   company_id?: number | string;
+  /** 是否在线：1在线 0离线（不传则不过滤） */
+  is_online?: number;
+  /** 电梯维保状态：1正常、2停保、3临时停保（不传则不过滤） */
+  maintain_type?: number;
   /** 页码，默认1 */
   page?: number;
   /** 每页条数，默认10，最大100 */
@@ -41,6 +45,19 @@ export interface ElevatorListItem {
   tilt_angle?: string;
   lift_length?: number;
   load: string;
+  total_floor?: number;
+  /** 在线状态（0离线 1在线等，与电梯表一致） */
+  is_online?: string;
+  /** 电梯维保状态：1正常、2停保、3临时停保 */
+  maintain_type?: number;
+  sort_order?: number;
+  /** 电梯系统 1玖玖 2非玖玖 3浅水 4维特 */
+  system?: number;
+  /** 物联分类 1玖玖/非玖玖 2浅水 3维特 */
+  iot_category?: number;
+  wit_device_key?: string;
+  wit_bound?: number;
+  wit_online?: number;
   type: string;
   status: string;
   create_time: string;
@@ -187,6 +204,10 @@ export interface ElevatorDetailItem {
   // ========== 人员 ==========
   real_user: number;
   area_man_id: number;
+  /** 主维保员用户ID。0 或空表示未指定 */
+  main_maint_user_id?: number;
+  /** 副维保员用户ID。0 或空表示未指定 */
+  deputy_maint_user_id?: number;
 
   // ========== 场所与防控 ==========
   place_id: number;
@@ -284,6 +305,16 @@ export interface CreateElevatorParams {
   // ========== 人员 ==========
   real_user_id: number;
   area_man_id: number;
+  /**
+   * 主维保员用户ID。不传或传 0 表示未指定。
+   * 有值时必须是该电梯维保公司的在职维保员（jobs=1），且不能与副维保员相同。
+   */
+  main_maint_user_id?: number;
+  /**
+   * 副维保员用户ID。不传或传 0 表示未指定。
+   * 有值时必须是该电梯维保公司的在职维保员（jobs=1），且不能与主维保员相同。
+   */
+  deputy_maint_user_id?: number;
 
   // ========== 场所与防控 ==========
   place: number;
@@ -382,6 +413,16 @@ export interface UpdateElevatorParams {
   // ========== 人员 ==========
   real_user_id: number;
   area_man_id: number;
+  /**
+   * 主维保员用户ID。不传或传 0 表示未指定，传 0 可以清空。
+   * 有值时必须是该电梯维保公司的在职维保员（jobs=1），且不能与副维保员相同。
+   */
+  main_maint_user_id?: number;
+  /**
+   * 副维保员用户ID。不传或传 0 表示未指定，传 0 可以清空。
+   * 有值时必须是该电梯维保公司的在职维保员（jobs=1），且不能与主维保员相同。
+   */
+  deputy_maint_user_id?: number;
 
   // ========== 场所与防控 ==========
   place: number;
@@ -429,6 +470,16 @@ export interface BatchUpdateElevatorsParams {
   place?: number;
   p?: number;
   real_user_id?: number;
+  /**
+   * 主维保员用户ID。不传表示不修改；传 0 清空。
+   * 有值时必须是该电梯维保公司的在职维保员（jobs=1），且不能与副维保员相同。
+   */
+  main_maint_user_id?: number;
+  /**
+   * 副维保员用户ID。不传表示不修改；传 0 清空。
+   * 有值时必须是该电梯维保公司的在职维保员（jobs=1），且不能与主维保员相同。
+   */
+  deputy_maint_user_id?: number;
   nominal_speed?: number;
   nominal_width?: number;
   tilt_angle?: number;

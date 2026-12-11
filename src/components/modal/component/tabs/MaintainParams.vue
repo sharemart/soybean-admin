@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
-import { NDatePicker, NInputNumber, NSelect } from 'naive-ui';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { NDatePicker, NInputNumber, NSelect, useMessage } from 'naive-ui';
 import { AlertTriangle, Briefcase, Calendar, Clock8, History, ShieldCheck, User, Users } from 'lucide-vue-next';
 import { getMaintainCompanyList, getMaintainGroupList } from '@/service/api/company/company';
+import { fetchUserList } from '@/service/api/person/personApi';
 
 interface Props {
   formData: Record<string, any>;
@@ -13,6 +14,7 @@ const props = defineProps<Props>();
 const emit = defineEmits<{
   (e: 'update:form-data', val: Record<string, any>): void;
 }>();
+const message = useMessage();
 
 // 本地数据
 const localFormData = reactive({
@@ -20,6 +22,8 @@ const localFormData = reactive({
   maintenance_group: null as number | null,
   maintenance_staff1: null as number | null,
   maintenance_staff2: null as number | null,
+  main_maint_user_id: null as number | null,
+  deputy_maint_user_id: null as number | null,
   maintain_type: 0,
   maintain_start_time: null as string | null,
   maintain_year: null as number | null,
@@ -38,6 +42,14 @@ const toSafeString = (value: any): string => {
   return String(value);
 };
 
+/** null 表示未选择；0 表示明确指定为未指定，用于更新时清空 */
+const toMaintUserId = (value: any): number | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.trunc(num);
+};
+
 // 监听父组件数据变化
 watch(
   () => props.formData,
@@ -47,6 +59,8 @@ watch(
     localFormData.maintenance_group = toSafeNumber(newVal.maintenance_group);
     localFormData.maintenance_staff1 = toSafeNumber(newVal.maintenance_staff1);
     localFormData.maintenance_staff2 = toSafeNumber(newVal.maintenance_staff2);
+    localFormData.main_maint_user_id = toMaintUserId(newVal.main_maint_user_id);
+    localFormData.deputy_maint_user_id = toMaintUserId(newVal.deputy_maint_user_id);
     localFormData.maintain_type = toSafeNumber(newVal.maintain_type) ?? 0;
     localFormData.maintain_start_time = newVal.maintain_start_time || null;
     localFormData.maintain_year = toSafeNumber(newVal.maintain_year);
@@ -63,6 +77,8 @@ const syncToParent = () => {
     maintenance_group: localFormData.maintenance_group,
     maintenance_staff1: localFormData.maintenance_staff1,
     maintenance_staff2: localFormData.maintenance_staff2,
+    main_maint_user_id: localFormData.main_maint_user_id,
+    deputy_maint_user_id: localFormData.deputy_maint_user_id,
     maintain_type: localFormData.maintain_type,
     maintain_start_time: localFormData.maintain_start_time,
     maintain_year: localFormData.maintain_year,
@@ -80,6 +96,125 @@ const companyList = ref<{ label: string; value: number }[]>([]);
 const groupList = ref<{ label: string; value: number }[]>([]);
 const maintenanceGroup = ref<{ label: string; value: number }[]>([]);
 const groupListRaw = ref<any[]>([]);
+const maintStaffOptions = ref<{ label: string; value: number }[]>([]);
+const maintStaffLoading = ref(false);
+let maintStaffSerial = 0;
+
+interface MaintSelectOption {
+  label: string;
+  value: number;
+  disabled?: boolean;
+}
+
+const buildMaintOptions = (currentId: number | null, excludeId: number | null): MaintSelectOption[] => {
+  const options: MaintSelectOption[] = [{ label: '未指定', value: 0 }];
+  maintStaffOptions.value.forEach(item => {
+    options.push({
+      ...item,
+      disabled: Boolean(excludeId && excludeId > 0 && item.value === excludeId)
+    });
+  });
+  if (currentId && currentId > 0 && !options.some(item => item.value === currentId)) {
+    options.push({
+      label: `用户${currentId}（非本公司在职维保员）`,
+      value: currentId,
+      disabled: true
+    });
+  }
+  return options;
+};
+
+const mainMaintOptions = computed(() =>
+  buildMaintOptions(localFormData.main_maint_user_id, localFormData.deputy_maint_user_id)
+);
+const deputyMaintOptions = computed(() =>
+  buildMaintOptions(localFormData.deputy_maint_user_id, localFormData.main_maint_user_id)
+);
+
+const isCompanyMaintainer = (userId: number | null) => {
+  if (!userId || userId <= 0) return true;
+  return maintStaffOptions.value.some(item => item.value === userId);
+};
+
+const validate = () => {
+  const main = localFormData.main_maint_user_id || 0;
+  const deputy = localFormData.deputy_maint_user_id || 0;
+  if (maintStaffLoading.value && (main > 0 || deputy > 0)) {
+    message.warning('维保人员列表加载中，请稍后再保存');
+    return false;
+  }
+  if (!isCompanyMaintainer(main)) {
+    message.warning('主维保员必须是该电梯维保公司的在职维保员');
+    return false;
+  }
+  if (!isCompanyMaintainer(deputy)) {
+    message.warning('副维保员必须是该电梯维保公司的在职维保员');
+    return false;
+  }
+  return true;
+};
+
+defineExpose({ validate });
+
+const fetchMaintStaff = async (companyId: number | null) => {
+  const serial = ++maintStaffSerial;
+  if (!companyId) {
+    maintStaffOptions.value = [];
+    return;
+  }
+
+  maintStaffLoading.value = true;
+  try {
+    const options: { label: string; value: number }[] = [];
+    const limit = 100;
+    let page = 1;
+    let total = 0;
+
+    do {
+      const res = await fetchUserList({
+        company_id: companyId,
+        jobs: 1,
+        is_use: 1,
+        page,
+        limit
+      });
+      if (serial !== maintStaffSerial) return;
+      if (res?.data?.code !== 2000) break;
+
+      const data = res.data.data as any;
+      const list = Array.isArray(data) ? data : data?.list || [];
+      total = Array.isArray(data) ? list.length : Number(data?.total || 0);
+
+      list.forEach((item: any) => {
+        const userId = Number(item.user_id);
+        const jobs = item.jobs === undefined || item.jobs === null || item.jobs === '' ? 1 : Number(item.jobs);
+        const inService =
+          item.is_use === undefined || item.is_use === null || item.is_use === '' ? 1 : Number(item.is_use);
+        const itemCompanyId = Number(item.company_id);
+        const sameCompany = !itemCompanyId || itemCompanyId === Number(companyId);
+        if (userId > 0 && jobs === 1 && inService === 1 && sameCompany) {
+          const name = item.realname || item.user_name || `用户${userId}`;
+          options.push({
+            label: item.phone ? `${name}（${item.phone}）` : name,
+            value: userId
+          });
+        }
+      });
+
+      if (!list.length || list.length < limit) break;
+      page += 1;
+    } while (page <= 20 && (total <= 0 || options.length < total));
+
+    if (serial === maintStaffSerial) {
+      maintStaffOptions.value = options;
+    }
+  } catch (error) {
+    console.error(error);
+    if (serial === maintStaffSerial) maintStaffOptions.value = [];
+  } finally {
+    if (serial === maintStaffSerial) maintStaffLoading.value = false;
+  }
+};
 
 // 获取维保单位
 const fetchCompanyList = async () => {
@@ -161,11 +296,17 @@ watch(
   () => localFormData.company_id3,
   async (newVal, oldVal) => {
     if (newVal !== oldVal) {
+      // 换了维保单位后，原公司的维保员不再可用；明确选择的「未指定」保留
+      if (oldVal) {
+        if (localFormData.main_maint_user_id) updateField('main_maint_user_id', null);
+        if (localFormData.deputy_maint_user_id) updateField('deputy_maint_user_id', null);
+      }
       // 清空小组和人员
       updateField('maintenance_group', null);
       updateField('maintenance_staff1', null);
       updateField('maintenance_staff2', null);
       await fetchGroupList();
+      await fetchMaintStaff(newVal);
     }
   }
 );
@@ -181,7 +322,7 @@ watch(
 onMounted(async () => {
   await fetchCompanyList();
   if (localFormData.company_id3) {
-    await fetchGroupList();
+    await Promise.all([fetchGroupList(), fetchMaintStaff(localFormData.company_id3)]);
     if (localFormData.maintenance_group) {
       handleGroupChange(localFormData.maintenance_group);
     }
@@ -260,7 +401,48 @@ onMounted(async () => {
             @update:value="val => updateField('maintenance_staff2', val)"
           />
         </div>
+
+        <!-- 主维保员 -->
+        <div class="space-y-1.5">
+          <label class="flex items-center gap-1.5 pl-1 text-[10px] text-slate-400 font-black tracking-widest uppercase">
+            <User :size="12" class="text-slate-300" />
+            主维保员
+          </label>
+          <NSelect
+            :value="localFormData.main_maint_user_id"
+            :options="mainMaintOptions"
+            :loading="maintStaffLoading"
+            :placeholder="isBatchMode ? '不修改' : '未指定'"
+            filterable
+            clearable
+            class="rounded-[1.25rem] px-4 py-2.5 text-sm font-medium"
+            @update:value="val => updateField('main_maint_user_id', val ?? null)"
+          />
+        </div>
+
+        <!-- 副维保员 -->
+        <div class="space-y-1.5">
+          <label class="flex items-center gap-1.5 pl-1 text-[10px] text-slate-400 font-black tracking-widest uppercase">
+            <User :size="12" class="text-slate-300" />
+            副维保员
+          </label>
+          <NSelect
+            :value="localFormData.deputy_maint_user_id"
+            :options="deputyMaintOptions"
+            :loading="maintStaffLoading"
+            :placeholder="isBatchMode ? '不修改' : '未指定'"
+            filterable
+            clearable
+            class="rounded-[1.25rem] px-4 py-2.5 text-sm font-medium"
+            @update:value="val => updateField('deputy_maint_user_id', val ?? null)"
+          />
+        </div>
       </div>
+      <p class="pl-1 text-[11px] text-slate-400 font-medium leading-relaxed">
+        候选人来自该维保公司的在职维保员，主、副不能是同一人。
+        <template v-if="isBatchMode">留空表示本次不修改，选择「未指定」会清空已有人员。</template>
+        <template v-else>不选或选择「未指定」表示未指定。</template>
+      </p>
     </div>
 
     <!-- 合同与生命周期 -->

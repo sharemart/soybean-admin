@@ -11,7 +11,9 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Timer,
   TrendingUp,
+  Users,
   Wrench
 } from 'lucide-vue-next';
 import { request } from '@/service/request';
@@ -19,12 +21,15 @@ import { exportCompanyUsage, exportCompanyUsageStatus, getCompanyUsage } from '@
 import type {
   CompanyMaintainListItem,
   CompanyUsageItem,
-  ExportCompanyUsageStatus
+  ExportCompanyUsageStatus,
+  GetCompanyUsageParams
 } from '@/service/api/dashboard/dashboard.d';
+import { fetchPersonnelWorkload } from '@/service/api/screen/screen';
+import type { PersonnelWorkloadItem } from '@/service/api/screen/screen.d';
 import CustomSelect from '@/components/selectOption/CustomSelect.vue';
 
 // ====================== 筛选状态 ======================
-const activeTab = ref<'usage' | 'maintain'>('usage');
+const activeTab = ref<'usage' | 'maintain' | 'workload'>('usage');
 const startDate = ref('');
 const endDate = ref('');
 const companyFilter = ref<number | ''>('');
@@ -35,19 +40,54 @@ const pageSize = ref(10);
 // ====================== API 数据状态 ======================
 const usageList = ref<CompanyUsageItem[]>([]);
 const maintainList = ref<CompanyMaintainListItem[]>([]);
+const workloadList = ref<PersonnelWorkloadItem[]>([]);
+const workloadRange = ref({ start_date: '', end_date: '' });
 const loading = ref(false);
+const workloadLoading = ref(false);
 const error = ref('');
+const workloadError = ref('');
+let workloadSession = 0;
+
+function buildQueryParams(): GetCompanyUsageParams {
+  const params: GetCompanyUsageParams = {};
+  if (startDate.value) params.start_date = startDate.value;
+  if (endDate.value) params.end_date = endDate.value;
+  if (companyFilter.value !== '') params.company_id = companyFilter.value;
+  return params;
+}
+
+async function loadWorkload(params: GetCompanyUsageParams) {
+  workloadSession += 1;
+  const session = workloadSession;
+  workloadLoading.value = true;
+  try {
+    const res = await fetchPersonnelWorkload(params);
+    if (session !== workloadSession) return;
+    if (res.error || res.data?.code !== 2000 || !res.data.data) {
+      workloadError.value = res.data?.message || res.error?.message || '获取人员工作量失败';
+      return;
+    }
+    workloadError.value = '';
+    workloadList.value = res.data.data.list || [];
+    workloadRange.value = {
+      start_date: res.data.data.start_date || '',
+      end_date: res.data.data.end_date || ''
+    };
+  } catch (e: any) {
+    if (session !== workloadSession) return;
+    workloadError.value = e?.message || '获取人员工作量失败';
+  } finally {
+    if (session === workloadSession) workloadLoading.value = false;
+  }
+}
 
 // ====================== 获取数据 ======================
 async function fetchData() {
   loading.value = true;
   error.value = '';
   try {
-    const params: { start_date?: string; end_date?: string; company_id?: number } = {};
-    if (startDate.value) params.start_date = startDate.value;
-    if (endDate.value) params.end_date = endDate.value;
-    if (companyFilter.value) params.company_id = companyFilter.value;
-    const res = await getCompanyUsage(params);
+    const params = buildQueryParams();
+    const [res] = await Promise.all([getCompanyUsage(params), loadWorkload(params)]);
     console.log('获取维保公司使用统计', res);
 
     if (res.data?.code === 2000) {
@@ -103,9 +143,31 @@ const filteredMaintainList = computed(() => {
   return list;
 });
 
+const filteredWorkloadList = computed(() => {
+  let list = workloadList.value;
+  if (searchKeyword.value) {
+    const kw = searchKeyword.value.toLowerCase();
+    list = list.filter(
+      item =>
+        (item.realname || '').toLowerCase().includes(kw) ||
+        String(item.phone || '')
+          .toLowerCase()
+          .includes(kw)
+    );
+  }
+  return list;
+});
+
 // ====================== 分页 ======================
 const usageTotal = computed(() => filteredUsageList.value.length);
 const maintainTotal = computed(() => filteredMaintainList.value.length);
+const workloadTotal = computed(() => filteredWorkloadList.value.length);
+const activeTotal = computed(() => {
+  if (activeTab.value === 'usage') return usageTotal.value;
+  if (activeTab.value === 'maintain') return maintainTotal.value;
+  return workloadTotal.value;
+});
+const totalPages = computed(() => Math.ceil(activeTotal.value / pageSize.value));
 
 const paginatedUsageList = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value;
@@ -116,6 +178,11 @@ const paginatedMaintainList = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value;
   console.log('paginatedMaintainList', filteredMaintainList.value.slice(start, start + pageSize.value));
   return filteredMaintainList.value.slice(start, start + pageSize.value);
+});
+
+const paginatedWorkloadList = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value;
+  return filteredWorkloadList.value.slice(start, start + pageSize.value);
 });
 
 // ====================== 汇总统计 ======================
@@ -147,8 +214,46 @@ const maintainSummary = computed(() => {
   };
 });
 
+const workloadSummary = computed(() => {
+  const list = filteredWorkloadList.value;
+  const totalTasks = list.reduce((s, i) => s + i.total, 0);
+  const totalCompleted = list.reduce((s, i) => s + i.completed, 0);
+  const durationWeight = list.reduce((s, i) => s + (i.completed > 0 ? i.completed : 0), 0);
+  const avgDuration = durationWeight
+    ? list.reduce((s, i) => s + (i.completed > 0 ? i.avg_duration_minutes * i.completed : 0), 0) / durationWeight
+    : 0;
+  return {
+    staffCount: list.length,
+    totalTasks,
+    totalCompleted,
+    totalInProgress: list.reduce((s, i) => s + i.in_progress, 0),
+    totalOverdue: list.reduce((s, i) => s + i.overdue, 0),
+    avgCompletionRate: totalTasks > 0 ? ((totalCompleted / totalTasks) * 100).toFixed(1) : '0',
+    avgDuration: durationWeight > 0 ? avgDuration : null
+  };
+});
+
+const displayStart = computed(() => {
+  if (activeTab.value === 'workload' && workloadRange.value.start_date) return workloadRange.value.start_date;
+  return startDate.value || '不限';
+});
+
+const displayEnd = computed(() => {
+  if (activeTab.value === 'workload' && workloadRange.value.end_date) return workloadRange.value.end_date;
+  return endDate.value || '不限';
+});
+
 // ====================== 辅助函数 ======================
 const formatRate = (rate: number) => `${rate}%`;
+
+const formatDuration = (minutes: number | null | undefined) => {
+  if (minutes === null || minutes === undefined || Number.isNaN(Number(minutes))) return '—';
+  const total = Math.max(0, Math.round(Number(minutes)));
+  if (total < 60) return `${total} 分钟`;
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  return mins ? `${hours}小时${mins}分` : `${hours}小时`;
+};
 
 const getRateColor = (rate: number) => {
   if (rate >= 90) return 'text-emerald-500';
@@ -296,10 +401,7 @@ const handleExport = async () => {
   exporting.value = true;
   exportTask.value = null;
   try {
-    const params: { start_date?: string; end_date?: string; company_id?: number } = {};
-    if (startDate.value) params.start_date = startDate.value;
-    if (endDate.value) params.end_date = endDate.value;
-    if (companyFilter.value) params.company_id = companyFilter.value;
+    const params = buildQueryParams();
     const res = await exportCompanyUsage(params);
     if (session !== exportSession) return;
     if (res.error || res.data?.code !== 2000 || !res.data.data) {
@@ -420,6 +522,15 @@ watch([startDate, endDate], () => {
   fetchData();
 });
 
+watch(companyFilter, () => {
+  currentPage.value = 1;
+  loadWorkload(buildQueryParams());
+});
+
+watch(searchKeyword, () => {
+  currentPage.value = 1;
+});
+
 defineExpose({ handleSearch, handleReset });
 </script>
 
@@ -474,11 +585,11 @@ defineExpose({ handleSearch, handleReset });
 
     <!-- ==================== 错误提示 ==================== -->
     <div
-      v-if="error"
+      v-if="error || workloadError"
       class="flex items-center gap-3 border border-rose-200 rounded-2xl bg-rose-50 px-5 py-3 dark:border-rose-800 dark:bg-rose-950/30"
     >
       <AlertTriangle :size="18" class="shrink-0 text-rose-500" />
-      <span class="text-sm text-rose-600 font-bold dark:text-rose-400">{{ error }}</span>
+      <span class="text-sm text-rose-600 font-bold dark:text-rose-400">{{ error || workloadError }}</span>
       <button
         class="ml-auto shrink-0 rounded-lg bg-rose-500 px-3 py-1 text-xs text-white font-bold hover:bg-rose-600"
         @click="fetchData"
@@ -498,8 +609,9 @@ defineExpose({ handleSearch, handleReset });
         <div>
           <h1 class="text-xl text-slate-800 font-extrabold tracking-tight dark:text-slate-100">维保公司使用统计</h1>
           <p class="text-xs text-slate-500 font-medium">
-            统计区间：{{ startDate || '不限' }} ~ {{ endDate || '不限' }} | 共
-            {{ usageSummary.totalCompanies }} 家维保公司
+            统计区间：{{ displayStart }} ~ {{ displayEnd }} |
+            <template v-if="activeTab === 'workload'">共 {{ workloadSummary.staffCount }} 名维保人员</template>
+            <template v-else>共 {{ usageSummary.totalCompanies }} 家维保公司</template>
           </p>
         </div>
       </div>
@@ -574,7 +686,7 @@ defineExpose({ handleSearch, handleReset });
           <input
             v-model="searchKeyword"
             type="text"
-            placeholder="搜索公司名称..."
+            :placeholder="activeTab === 'workload' ? '搜索姓名或手机号...' : '搜索公司名称...'"
             class="w-full border border-slate-200 rounded-xl bg-slate-50 py-2 pl-10 pr-3 text-sm text-slate-700 font-medium transition-all dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
             @keyup.enter="handleSearch"
           />
@@ -648,7 +760,7 @@ defineExpose({ handleSearch, handleReset });
       </div>
     </div>
 
-    <div v-else class="grid grid-cols-2 gap-3 lg:grid-cols-6 md:grid-cols-3">
+    <div v-else-if="activeTab === 'maintain'" class="grid grid-cols-2 gap-3 lg:grid-cols-6 md:grid-cols-3">
       <div class="stat-card">
         <div class="stat-icon bg-sky-500/10 text-sky-500">
           <Building2 :size="18" />
@@ -705,6 +817,63 @@ defineExpose({ handleSearch, handleReset });
       </div>
     </div>
 
+    <div v-else class="grid grid-cols-2 gap-3 lg:grid-cols-6 md:grid-cols-3">
+      <div class="stat-card">
+        <div class="stat-icon bg-sky-500/10 text-sky-500">
+          <Users :size="18" />
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">维保人员</span>
+          <span class="stat-value">{{ workloadSummary.staffCount }}</span>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon bg-blue-500/10 text-blue-500">
+          <BarChart3 :size="18" />
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">任务总数</span>
+          <span class="stat-value">{{ workloadSummary.totalTasks.toLocaleString() }}</span>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon bg-emerald-500/10 text-emerald-500">
+          <CheckCircle2 :size="18" />
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">已完成</span>
+          <span class="stat-value">{{ workloadSummary.totalCompleted.toLocaleString() }}</span>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon bg-amber-500/10 text-amber-500">
+          <Clock :size="18" />
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">进行中</span>
+          <span class="stat-value">{{ workloadSummary.totalInProgress.toLocaleString() }}</span>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon bg-rose-500/10 text-rose-500">
+          <AlertTriangle :size="18" />
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">逾期签到</span>
+          <span class="stat-value">{{ workloadSummary.totalOverdue.toLocaleString() }}</span>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon bg-violet-500/10 text-violet-500">
+          <Timer :size="18" />
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">平均作业时长</span>
+          <span class="stat-value stat-value-sm">{{ formatDuration(workloadSummary.avgDuration) }}</span>
+        </div>
+      </div>
+    </div>
+
     <!-- ==================== Tab 切换 + 表格 ==================== -->
     <div
       class="glass-panel overflow-hidden border border-slate-200 rounded-[2rem] bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900/50"
@@ -741,6 +910,24 @@ defineExpose({ handleSearch, handleReset });
             class="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-slate-500 font-bold text-[10px] dark:bg-slate-800 dark:text-slate-400"
           >
             {{ maintainTotal }}
+          </span>
+        </button>
+        <button
+          class="tab-btn"
+          :class="{ 'tab-active': activeTab === 'workload' }"
+          @click="
+            activeTab = 'workload';
+            currentPage = 1;
+          "
+        >
+          <Users :size="15" />
+          人员工作量
+          <Loader2 v-if="workloadLoading" :size="12" class="animate-spin" />
+          <span
+            v-else
+            class="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-slate-500 font-bold text-[10px] dark:bg-slate-800 dark:text-slate-400"
+          >
+            {{ workloadTotal }}
           </span>
         </button>
       </div>
@@ -940,7 +1127,7 @@ defineExpose({ handleSearch, handleReset });
       </div>
 
       <!-- Tab 2: 维保次数统计 -->
-      <div v-else class="custom-scrollbar overflow-x-auto">
+      <div v-else-if="activeTab === 'maintain'" class="custom-scrollbar overflow-x-auto">
         <table class="w-full border-collapse text-left">
           <thead>
             <tr
@@ -1064,12 +1251,125 @@ defineExpose({ handleSearch, handleReset });
         </table>
       </div>
 
+      <!-- Tab 3: 人员工作量 -->
+      <div v-else>
+        <p class="px-5 pt-4 text-xs text-slate-400 leading-relaxed">
+          指定主负责人时台次记给主负责人，只指定副负责人时记给副负责人，都未指定时按接单人统计，无接单人不计入。按已完成台次倒序，最多
+          200 人。
+        </p>
+        <div class="custom-scrollbar overflow-x-auto">
+          <table class="w-full border-collapse text-left">
+            <thead>
+              <tr
+                class="border-b border-slate-100 bg-slate-50/80 text-slate-400 font-black tracking-[0.2em] uppercase text-[10px] dark:border-slate-800 dark:bg-slate-900/80"
+              >
+                <th class="px-5 py-4">姓名</th>
+                <th class="px-5 py-4">手机号</th>
+                <th class="px-5 py-4 text-center">任务总数</th>
+                <th class="px-5 py-4 text-center">已完成</th>
+                <th class="px-5 py-4 text-center">进行中</th>
+                <th class="px-5 py-4 text-center">逾期签到</th>
+                <th class="px-5 py-4 text-center">完成率</th>
+                <th class="px-5 py-4 text-center">平均作业时长</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-50 dark:divide-slate-800/40">
+              <tr
+                v-for="item in paginatedWorkloadList"
+                :key="item.user_id"
+                class="group transition-all hover:bg-sky-500/5"
+              >
+                <td class="px-5 py-4">
+                  <span
+                    class="text-sm text-slate-700 font-bold transition-colors dark:text-slate-200 group-hover:text-sky-600"
+                  >
+                    {{ item.realname || '—' }}
+                  </span>
+                </td>
+                <td class="px-5 py-4">
+                  <span class="text-sm text-slate-500 font-medium dark:text-slate-400">{{ item.phone || '—' }}</span>
+                </td>
+                <td class="px-5 py-4 text-center">
+                  <span class="text-sm text-slate-600 font-bold dark:text-slate-300">{{ item.total }}</span>
+                </td>
+                <td class="px-5 py-4 text-center">
+                  <span
+                    class="badge-num"
+                    :class="[
+                      item.completed > 0
+                        ? 'bg-emerald-500/10 text-emerald-600'
+                        : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                    ]"
+                  >
+                    {{ item.completed }}
+                  </span>
+                </td>
+                <td class="px-5 py-4 text-center">
+                  <span
+                    class="badge-num"
+                    :class="[
+                      item.in_progress > 0
+                        ? 'bg-blue-500/10 text-blue-600'
+                        : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                    ]"
+                  >
+                    {{ item.in_progress }}
+                  </span>
+                </td>
+                <td class="px-5 py-4 text-center">
+                  <span
+                    class="badge-num"
+                    :class="[
+                      item.overdue > 0
+                        ? 'bg-rose-500/10 text-rose-600 font-extrabold'
+                        : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                    ]"
+                  >
+                    {{ item.overdue }}
+                  </span>
+                </td>
+                <td class="px-5 py-4 text-center">
+                  <div class="flex items-center justify-center gap-2">
+                    <div class="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div
+                        class="h-full rounded-full transition-all"
+                        :class="{
+                          'bg-emerald-500': item.completion_rate >= 90,
+                          'bg-amber-500': item.completion_rate >= 60 && item.completion_rate < 90,
+                          'bg-rose-500': item.completion_rate > 0 && item.completion_rate < 60,
+                          'bg-slate-200 dark:bg-slate-700': item.completion_rate === 0
+                        }"
+                        :style="{ width: `${Math.min(item.completion_rate, 100)}%` }"
+                      />
+                    </div>
+                    <span class="text-xs font-extrabold" :class="[getRateColor(item.completion_rate)]">
+                      {{ formatRate(item.completion_rate) }}
+                    </span>
+                  </div>
+                </td>
+                <td class="px-5 py-4 text-center">
+                  <span class="text-sm text-slate-600 font-bold dark:text-slate-300">
+                    {{ item.completed > 0 ? formatDuration(item.avg_duration_minutes) : '—' }}
+                  </span>
+                </td>
+              </tr>
+              <tr v-if="paginatedWorkloadList.length === 0">
+                <td colspan="8" class="px-5 py-16 text-center text-sm text-slate-400">
+                  <Users :size="36" class="mx-auto mb-2 opacity-40" />
+                  {{ workloadLoading ? '人员工作量加载中...' : '暂无匹配的维保人员数据' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- 底部分页栏 -->
       <footer class="flex items-center justify-between border-t border-slate-100 px-5 py-3 dark:border-slate-800">
         <span class="flex items-center gap-2 text-slate-400 font-bold text-[10px]">
           <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" />
           共
-          <span class="text-sky-500">{{ activeTab === 'usage' ? usageTotal : maintainTotal }}</span>
+          <span class="text-sky-500">{{ activeTotal }}</span>
           条记录
         </span>
         <div class="flex items-center gap-1">
@@ -1083,7 +1383,7 @@ defineExpose({ handleSearch, handleReset });
             </svg>
           </button>
           <button
-            v-for="p in Math.ceil((activeTab === 'usage' ? usageTotal : maintainTotal) / pageSize)"
+            v-for="p in totalPages"
             :key="p"
             class="rounded-lg px-3 py-1.5 text-xs font-bold transition-all"
             :class="[
@@ -1097,7 +1397,7 @@ defineExpose({ handleSearch, handleReset });
           </button>
           <button
             class="rounded-lg p-2 text-slate-400 transition-all hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
-            :disabled="currentPage >= Math.ceil((activeTab === 'usage' ? usageTotal : maintainTotal) / pageSize)"
+            :disabled="currentPage >= totalPages || totalPages === 0"
             @click="handlePageChange(currentPage + 1)"
           >
             <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -1157,6 +1457,9 @@ defineExpose({ handleSearch, handleReset });
   font-weight: 900;
   color: #1e293b;
   letter-spacing: -0.02em;
+}
+.stat-value-sm {
+  font-size: 16px;
 }
 :is(.dark .stat-value) {
   color: #e2e8f0;

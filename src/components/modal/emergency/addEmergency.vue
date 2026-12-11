@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useMessage } from 'naive-ui';
-import { MapPin, Siren, Users, X } from 'lucide-vue-next';
+import { MapPin, Siren, User, Users, X } from 'lucide-vue-next';
+import { getMaintainGroupDetail } from '@/service/api/company/company';
+import { fetchUserList } from '@/service/api/person/personApi';
 import { createUrgentRepair } from '@/service/api/repair/repairApi';
+import type { CreateUrgentRepairParams } from '@/service/api/repair/repair';
 import { useElevatorSelector } from '@/hooks/selectOption/useElevatoroption';
 import CustomSelect from '@/components/selectOption/Select.vue';
 
@@ -16,7 +19,7 @@ const props = withDefaults(defineProps<AddEmergencyTaskModalProps>(), {
   elevatorInfo: () => ({ id: '', name: '' })
 });
 
-const emit = defineEmits(['close', 'success']);
+const emit = defineEmits(['close', 'confirm', 'success']);
 const message = useMessage();
 
 const form = ref({
@@ -24,8 +27,33 @@ const form = ref({
   elevatorName: props.elevatorInfo?.name || '',
   priority: 'CRITICAL',
   trappedCount: 0,
-  description: ''
+  description: '',
+  userId: '' as string | number
 });
+
+interface MaintainerOption {
+  label: string;
+  value: number;
+  inGroup?: boolean;
+  level?: number;
+}
+
+const maintainerOptions = ref<MaintainerOption[]>([]);
+const maintainerKeyword = ref('');
+const maintainerLoading = ref(false);
+const submitting = ref(false);
+let maintainerSerial = 0;
+
+const visibleMaintainerOptions = computed(() => {
+  const keyword = maintainerKeyword.value.trim().toLowerCase();
+  if (!keyword) return maintainerOptions.value;
+  return maintainerOptions.value.filter(item => {
+    if (item.value === 0 || item.value === Number(form.value.userId)) return true;
+    return item.label.toLowerCase().includes(keyword);
+  });
+});
+
+const maintainerPageSize = computed(() => Math.max(visibleMaintainerOptions.value.length, 20));
 
 const { elevatorOptions, loading, fetchElevatorListData, hasMore, handleSearch } = useElevatorSelector();
 
@@ -37,10 +65,135 @@ const handleLoadMore = (page: number) => {
   });
 };
 
+const resetForm = () => {
+  form.value = {
+    elevatorId: props.elevatorInfo?.id || '',
+    elevatorName: props.elevatorInfo?.name || '',
+    priority: 'CRITICAL',
+    trappedCount: 0,
+    description: '',
+    userId: ''
+  };
+  maintainerOptions.value = [];
+  maintainerKeyword.value = '';
+};
+
+const maintainerLabel = (name: string, phone: string | undefined, inGroup: boolean, level?: number) => {
+  const tags: string[] = [];
+  if (inGroup) tags.push(level === 2 ? '本梯维保小组·小组长' : '本梯维保小组');
+  if (phone) tags.push(phone);
+  return tags.length ? `${name}（${tags.join(' · ')}）` : name;
+};
+
+const loadGroupMembers = async (groupId: number) => {
+  const res = await getMaintainGroupDetail({ group_id: groupId });
+  if (res?.data?.code !== 2000) return [] as Array<{ user_id: number; realname: string; level: number }>;
+  return (res.data.data?.users || [])
+    .map(user => ({
+      user_id: Number(user.user_id),
+      realname: user.realname,
+      level: Number(user.level)
+    }))
+    .filter(user => user.user_id > 0);
+};
+
+const loadCompanyMaintainers = async (companyId: number) => {
+  const limit = 100;
+  const all: Array<Record<string, any>> = [];
+  let page = 1;
+  let total = 0;
+
+  do {
+    const res = await fetchUserList({
+      company_id: companyId,
+      jobs: 1,
+      is_use: 1,
+      page,
+      limit
+    });
+    if (res?.data?.code !== 2000) break;
+
+    const data = res.data.data as { list?: Array<Record<string, any>>; total?: number } | Array<Record<string, any>>;
+    const list = Array.isArray(data) ? data : data?.list || [];
+    total = Array.isArray(data) ? list.length : Number(data?.total || 0);
+    all.push(...list);
+    if (!list.length || list.length < limit) break;
+    page += 1;
+  } while (page <= 20 && (total <= 0 || all.length < total));
+
+  return all;
+};
+
+const loadMaintainers = async (groupId?: number, companyId?: number) => {
+  const serial = ++maintainerSerial;
+  maintainerOptions.value = [];
+  maintainerKeyword.value = '';
+  if (!groupId && !companyId) return;
+
+  maintainerLoading.value = true;
+  try {
+    const [groupMembers, companyUsers] = await Promise.all([
+      groupId ? loadGroupMembers(groupId) : Promise.resolve([]),
+      companyId ? loadCompanyMaintainers(companyId) : Promise.resolve([])
+    ]);
+    if (serial !== maintainerSerial) return;
+
+    const groupMap = new Map(groupMembers.map(user => [user.user_id, user]));
+    const options: MaintainerOption[] = [];
+    const seen = new Set<number>();
+
+    companyUsers.forEach(item => {
+      const userId = Number(item.user_id);
+      const jobs = item.jobs === undefined || item.jobs === null || item.jobs === '' ? 1 : Number(item.jobs);
+      const inService =
+        item.is_use === undefined || item.is_use === null || item.is_use === '' ? 1 : Number(item.is_use);
+      const itemCompanyId = Number(item.company_id);
+      const sameCompany = !itemCompanyId || !companyId || itemCompanyId === companyId;
+      if (userId <= 0 || jobs !== 1 || inService !== 1 || !sameCompany || seen.has(userId)) return;
+
+      const groupUser = groupMap.get(userId);
+      const name = item.realname || item.user_name || groupUser?.realname || `用户${userId}`;
+      seen.add(userId);
+      options.push({
+        label: maintainerLabel(name, item.phone, Boolean(groupUser), groupUser?.level),
+        value: userId,
+        inGroup: Boolean(groupUser),
+        level: groupUser?.level
+      });
+    });
+
+    groupMembers
+      .filter(user => (user.level === 1 || user.level === 2) && !seen.has(user.user_id))
+      .forEach(user => {
+        seen.add(user.user_id);
+        options.push({
+          label: maintainerLabel(user.realname || `用户${user.user_id}`, undefined, true, user.level),
+          value: user.user_id,
+          inGroup: true,
+          level: user.level
+        });
+      });
+
+    options.sort((left, right) => {
+      if (left.inGroup !== right.inGroup) return left.inGroup ? -1 : 1;
+      if (left.inGroup && left.level !== right.level) return (left.level || 99) - (right.level || 99);
+      return left.label.localeCompare(right.label, 'zh');
+    });
+
+    maintainerOptions.value = [{ label: '不指定（通知维保小组成员）', value: 0 }, ...options];
+  } catch (error) {
+    console.error(error);
+    if (serial === maintainerSerial) maintainerOptions.value = [];
+  } finally {
+    if (serial === maintainerSerial) maintainerLoading.value = false;
+  }
+};
+
 watch(
   () => props.isOpen,
   val => {
     if (val) {
+      resetForm();
       fetchElevatorListData({
         limit: 20,
         page: 1
@@ -63,9 +216,9 @@ watch(
 
 const handleElevatorChange = (val: string | number) => {
   const target = elevatorOptions.value.find(item => item.value === val);
-  if (target) {
-    form.value.elevatorName = target.label;
-  }
+  form.value.elevatorName = target?.label || '';
+  form.value.userId = '';
+  loadMaintainers(Number(target?.group_id) || undefined, Number(target?.company_id3) || undefined);
 };
 
 watch(
@@ -83,35 +236,40 @@ watch(
 );
 
 const doConfirm = async () => {
-  // 校验
+  if (submitting.value) return;
   if (!form.value.elevatorId) {
     message.warning('请选择故障电梯！');
     return;
   }
-  if (!form.value.description) {
+  if (!form.value.description.trim()) {
     message.warning('请填写故障描述！');
     return;
   }
 
-  try {
-    // 构造接口需要的字段
-    const params = {
-      elevator_id: Number(form.value.elevatorId), // 电梯ID
-      syn: form.value.description, // 故障描述
-      is_tiring: form.value.priority === 'CRITICAL' ? 1 : 0 // 特级=困人=1
-    };
+  const params: CreateUrgentRepairParams = {
+    elevator_id: Number(form.value.elevatorId),
+    syn: form.value.description.trim(),
+    is_tiring: form.value.priority === 'CRITICAL' ? 1 : 0
+  };
+  const userId = Number(form.value.userId);
+  if (userId > 0) params.user_id = userId;
 
+  submitting.value = true;
+  try {
     const res = await createUrgentRepair(params);
     if (res.data?.code === 2000) {
       message.success('急修单创建成功！');
-      emit('success'); // 通知父组件刷新
-      emit('close'); // 关闭弹窗
+      emit('confirm');
+      emit('success');
+      emit('close');
     } else {
       message.error(res.data?.message || '创建失败');
     }
   } catch (err) {
     console.error(err);
     message.error('提交失败，请重试');
+  } finally {
+    submitting.value = false;
   }
 };
 
@@ -201,7 +359,25 @@ const doClose = () => {
           </div>
 
           <div class="space-y-2">
-            <label class="pl-1 text-[10px] text-slate-400 font-black uppercase">现场详细描述</label>
+            <label class="pl-1 text-[10px] text-slate-400 font-black uppercase">指定维保人员</label>
+            <CustomSelect
+              v-model="form.userId"
+              :options="visibleMaintainerOptions"
+              :loading="maintainerLoading"
+              :disabled="!form.elevatorId || maintainerLoading"
+              :has-more="false"
+              :page-size="maintainerPageSize"
+              placeholder="不选则按电梯维保小组通知"
+              :icon="User"
+              @search="maintainerKeyword = $event"
+            />
+            <p class="pl-1 text-[10px] text-slate-400 font-medium">
+              可选当前维保公司全部维保人员，标有「本梯维保小组」的是这台电梯的小组成员。选定后只通知该人员；不选则通知整个维保小组
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <label class="pl-1 text-[10px] text-slate-400 font-black uppercase">现场详细描述 *</label>
             <textarea
               v-model="form.description"
               class="min-h-[100px] w-full border border-slate-200 rounded-[1.5rem] bg-slate-50 p-5 text-sm outline-none dark:border-slate-800 dark:bg-slate-950"
@@ -221,10 +397,11 @@ const doClose = () => {
           取消调度
         </button>
         <button
-          class="rounded-2xl bg-rose-500 px-10 py-3 text-[10px] text-white font-black uppercase"
+          class="rounded-2xl bg-rose-500 px-10 py-3 text-[10px] text-white font-black uppercase disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="submitting"
           @click="doConfirm"
         >
-          提交
+          {{ submitting ? '提交中' : '提交' }}
         </button>
       </div>
     </div>

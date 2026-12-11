@@ -167,6 +167,8 @@ export interface UpdateMaintenanceDateParams {
   bill_id: number;
   /** 新的计划维保时间 | 格式：Y-m-d H:i:s 或时间戳 */
   maint_time: string | number;
+  /** 维保间隔天数；不传则沿用维保计划当前间隔 */
+  intervals?: number;
 }
 
 export interface UpdateMaintenanceDateResponseData {
@@ -334,6 +336,8 @@ export interface MaintainListItem {
   technician: string;
   /** 维保类型 */
   maintain_type: string;
+  /** 维保间隔天数 */
+  intervals?: number;
 }
 
 export interface MaintainGroupItem {
@@ -341,6 +345,8 @@ export interface MaintainGroupItem {
   maint_id: number;
   /** 维保单号 */
   maint_sn: string;
+  /** 维保间隔天数 */
+  intervals?: number;
   /** 待维保记录列表 */
   list: MaintainListItem[];
 }
@@ -348,6 +354,8 @@ export interface MaintainGroupItem {
 export interface GetLatestRecordData {
   /** 按维保计划分组的未维保列表 */
   maintain_list: MaintainGroupItem[];
+  /** 维保间隔天数 */
+  intervals?: number;
 }
 export type GetLatestRecordResponse = ApiResponse<GetLatestRecordData>;
 

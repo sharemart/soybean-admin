@@ -146,6 +146,28 @@ const {
   fetchCompanyListData: fetchInstallList
 } = useCompanySelector();
 
+const {
+  companyOptions: useCompanyOptions,
+  loading: useCompanyLoading,
+  fetchCompanyListData: fetchUseCompanyList
+} = useCompanySelector();
+
+const useCompanySelectOptions = computed(() => {
+  const map = new Map<number, { label: string; value: number }>();
+  const currentId = toSafeNumber(props.formData?.company_id2);
+  const currentName = toSafeString(props.formData?.company_name2).trim();
+  if (currentId && currentName) {
+    map.set(currentId, { label: currentName, value: currentId });
+  }
+  useCompanyOptions.value.forEach(item => {
+    const value = Number(item.value);
+    if (!Number.isNaN(value) && value > 0) {
+      map.set(value, { label: item.label, value });
+    }
+  });
+  return [...map.values()];
+});
+
 // 监听父组件数据变化
 watch(
   () => props.formData,
@@ -330,6 +352,7 @@ onMounted(() => {
   fetchVillageListData();
   fetchManufactureList({ type: '4' });
   fetchInstallList({ type: '8' });
+  fetchUseCompanyList({ type: '2', page: 1, limit: 100 });
 });
 </script>
 
@@ -748,7 +771,8 @@ onMounted(() => {
           <label class="text-[10px] text-slate-400 font-black uppercase">使用单位</label>
           <CustomSelect
             :model-value="localFormData.company_id2 ?? ''"
-            :options="[]"
+            :options="useCompanySelectOptions"
+            :loading="useCompanyLoading.companyLoading"
             placeholder="请选择使用单位"
             width="100%"
             @update:model-value="(val: string | number) => updateField('company_id2', val === '' ? null : Number(val))"

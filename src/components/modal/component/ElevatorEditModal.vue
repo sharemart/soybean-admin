@@ -91,6 +91,8 @@ const defaultFormData = {
   real_user: null as number | null,
   area_man_id: null as number | null,
   maintenance_group: null as number | null,
+  main_maint_user_id: null as number | null,
+  deputy_maint_user_id: null as number | null,
   // 扶梯/人行道专用字段
   nominal_speed: null as number | null,
   nominal_width: null as number | null,
@@ -126,6 +128,7 @@ const defaultFormData = {
   address: '',
   certificate_code: '',
   ce_img: '',
+  company_name2: '',
   register_authority: '',
   wit_device_key: '',
   inverter: '',
@@ -145,6 +148,7 @@ const defaultFormData = {
 
 const formData = reactive({ ...defaultFormData });
 const initialFormData = reactive({ ...defaultFormData });
+const maintainParamsRef = ref<{ validate: () => boolean } | null>(null);
 
 const activeTab = ref('basic');
 const isSubmitting = ref(false);
@@ -242,6 +246,14 @@ const getChangedFields = (): Record<string, any> => {
     }
   });
 
+  // 0 表示清空；留空（null）表示本次批量不修改
+  (['main_maint_user_id', 'deputy_maint_user_id'] as const).forEach(field => {
+    if (!hasFieldChanged(field)) return;
+    const value = formData[field];
+    if (value === null || value === undefined) return;
+    changed[field] = Number(value) > 0 ? Number(value) : 0;
+  });
+
   // 日期字段
   const dateFields = [
     'make_time',
@@ -313,6 +325,8 @@ const loadElevatorDetail = async (id: number) => {
         real_user: toInt(data.real_user),
         area_man_id: toInt(data.area_man_id),
         maintenance_group: toInt(data.group_id),
+        main_maint_user_id: toInt(data.main_maint_user_id) || null,
+        deputy_maint_user_id: toInt(data.deputy_maint_user_id) || null,
         nominal_speed: toInt(data.nominal_speed),
         nominal_width: toInt(data.nominal_width),
         tilt_angle: toInt(data.tilt_angle),
@@ -346,6 +360,7 @@ const loadElevatorDetail = async (id: number) => {
         address: (data as any).address ? String((data as any).address) : '',
         certificate_code: toString(data.certificate_code),
         ce_img: toString(data.ce_img),
+        company_name2: toString(data.company_name2),
         register_authority: toString((data as any).register_authority),
         wit_device_key: toString((data as any).wit_device_key),
         inverter: data.inverter === null ? '' : String(data.inverter),
@@ -427,8 +442,35 @@ const buildBaseSubmitData = () => {
     speed_age: getNumberValue(formData.speed_age),
     load_year: formatDate(formData.load_year),
     load_age: getNumberValue(formData.load_age),
-    insure_end_time: formatDate(formData.insure_end_time)
+    insure_end_time: formatDate(formData.insure_end_time),
+    main_maint_user_id: normalizeMaintUserId(formData.main_maint_user_id),
+    deputy_maint_user_id: normalizeMaintUserId(formData.deputy_maint_user_id)
   };
+};
+
+const normalizeMaintUserId = (value: unknown): number => {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+};
+
+const validateMaintUsers = () => {
+  const main = normalizeMaintUserId(formData.main_maint_user_id);
+  const deputy = normalizeMaintUserId(formData.deputy_maint_user_id);
+  if (main && deputy && main === deputy) {
+    activeTab.value = 'maint';
+    message.warning('主维保员和副维保员不能是同一人');
+    return false;
+  }
+  if ((main || deputy) && !Number(formData.company_id3)) {
+    activeTab.value = 'maint';
+    message.warning('请先选择维保单位，再指定主、副维保员');
+    return false;
+  }
+  if (maintainParamsRef.value && !maintainParamsRef.value.validate()) {
+    activeTab.value = 'maint';
+    return false;
+  }
+  return true;
 };
 
 const buildUpdateSubmitData = () => {
@@ -542,6 +584,8 @@ const handleSave = async () => {
       return;
     }
   }
+
+  if (!validateMaintUsers()) return;
 
   isSubmitting.value = true;
 
@@ -660,6 +704,7 @@ watch(
               @update:form-data="Object.assign(formData, $event)"
             />
             <MaintainParams
+              ref="maintainParamsRef"
               v-show="activeTab === 'maint'"
               :key="formData.elevator_id || 'create'"
               :form-data="formData"

@@ -58,7 +58,6 @@ const isLoading = ref(false);
 const showAddModal = ref(false);
 const currentElevator = ref<any>(null);
 const showDetailModal = ref(false);
-const currentTaskId = ref<number | null>(null);
 const currentTask = ref<EmergencyTask | null>(null);
 
 // ==================== 分页（改为接口分页）====================
@@ -186,7 +185,6 @@ const getStatusDisplay = (task: EmergencyTask) => {
 };
 
 const handleOpenDetail = (task: EmergencyTask) => {
-  currentTaskId.value = null;
   currentTask.value = task;
   showDetailModal.value = true;
 };
@@ -441,7 +439,7 @@ const handlePhoneClick = (task: EmergencyTask) => console.log('拨号', task.rep
 
     <EmergencyTaskDetailModal
       :is-open="showDetailModal"
-      :task-id="currentTaskId"
+      :task-id="currentTask?.id || null"
       :task="currentTask"
       @close="showDetailModal = false"
       @update="handleUpdateTask"

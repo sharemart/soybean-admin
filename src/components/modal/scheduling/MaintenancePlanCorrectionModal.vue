@@ -20,6 +20,7 @@ import {
   updateMaintenanceScheduleDate,
   updatePlanGroup
 } from '@/service/api/scheduling/schedulingApi';
+import type { UpdateMaintenanceDateParams } from '@/service/api/scheduling/scheduling.d';
 import { useElevatorSelector } from '@/hooks/selectOption/useElevatoroption';
 import { useMaintainCompanySelector } from '@/hooks/selectOption/useMaintainCompanySelector';
 import { useMaintainGroupList } from '@/hooks/selectOption/useMaintainGroupUserList';
@@ -53,6 +54,7 @@ interface MaintenanceItem {
   maint_sn?: string;
   company_id?: number;
   company_name?: string;
+  intervals?: number;
 }
 
 // 预览数据类型
@@ -130,7 +132,7 @@ const form = ref({
   companyId: null as number | null,
   newGroupId: '',
   newMaintTime: null as number | null,
-  maintenanceIntervalDays: 15 as number | null
+  maintenanceIntervalDays: null as number | null
 });
 
 // 提交状态
@@ -184,6 +186,13 @@ const formatDateToApiTime = (date: Date): string => {
   const minutes = String(date.getMinutes()).padStart(2, '0');
   const seconds = String(date.getSeconds()).padStart(2, '0');
   return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+};
+
+const parseIntervalDays = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const days = Number(value);
+  if (!Number.isFinite(days) || days < 1) return null;
+  return Math.trunc(days);
 };
 
 // 获取错误消息
@@ -252,17 +261,20 @@ const fetchMaintenanceList = async (elevatorId: string) => {
     tableLoading.value = true;
     const res = await getLatestRecord({ elevator_id: Number(elevatorId) });
     if (res?.data?.code === 2000) {
-      const maintainList = res.data.data.maintain_list || [];
+      const recordData = res.data.data || {};
+      const maintainList = recordData.maintain_list || [];
       const expandedData: MaintenanceItem[] = [];
       maintainList.forEach((item: any) => {
         if (item.list && item.list.length > 0) {
           item.list.forEach((subItem: any) => {
+            const intervals = parseIntervalDays(subItem.intervals ?? item.intervals ?? recordData.intervals);
             expandedData.push({
               ...subItem,
               maint_id: item.maint_id,
               maint_sn: item.maint_sn,
               company_id: item.company_id,
-              company_name: item.company_name
+              company_name: item.company_name,
+              intervals: intervals ?? undefined
             });
           });
         }
@@ -405,7 +417,7 @@ const handleUpdateDate = async () => {
   const date = new Date(form.value.newMaintTime as number);
   const maintTime = formatDateToApiTime(date);
 
-  const params: { bill_id: number; maint_time: string; intervals?: number } = {
+  const params: UpdateMaintenanceDateParams = {
     bill_id: record.bill_id,
     maint_time: maintTime
   };
@@ -469,7 +481,7 @@ const resetForm = () => {
     companyId: null,
     newGroupId: '',
     newMaintTime: null,
-    maintenanceIntervalDays: 15
+    maintenanceIntervalDays: null
   };
   dateOptions.value = [];
 };
@@ -510,6 +522,7 @@ const handleUpdateDateAction = (row: MaintenanceItem) => {
   currentRecord.value = row;
   actionMode.value = 'updateDate';
   resetForm();
+  form.value.maintenanceIntervalDays = row.intervals ?? null;
   actionModalShow.value = true;
 };
 
@@ -1125,13 +1138,13 @@ watch(actionModalShow, val => {
                   </template>
                 </NFormItem>
 
-                <NFormItem label="维保间隔天数（可选）" label-class="text-[10px] font-black text-slate-500 uppercase">
+                <NFormItem label="维保间隔天数" label-class="text-[10px] font-black text-slate-500 uppercase">
                   <NInputNumber
                     v-model:value="form.maintenanceIntervalDays"
                     :min="1"
                     :max="365"
                     :step="1"
-                    placeholder="不传则使用维保计划当前间隔，默认15天"
+                    placeholder="未获取到间隔时可手动填写"
                     class="w-full !rounded-xl"
                   >
                     <template #suffix>
@@ -1139,7 +1152,13 @@ watch(actionModalShow, val => {
                     </template>
                   </NInputNumber>
                   <template #extra>
-                    <span class="text-xs text-slate-400">请输入数字，如：15（不填则使用当前间隔）</span>
+                    <span class="text-xs text-slate-400">
+                      {{
+                        form.maintenanceIntervalDays
+                          ? '已按接口返回的间隔填入，可直接修改'
+                          : '接口未返回间隔天数，可不填并沿用当前间隔'
+                      }}
+                    </span>
                   </template>
                 </NFormItem>
               </NForm>

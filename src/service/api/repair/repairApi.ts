@@ -32,6 +32,8 @@ import type {
   RepairOrderLogsParams,
   RepairOrderLogsResponse,
   StatusMapResponse,
+  UrgentTaskInfoParams,
+  UrgentTaskInfoResponse,
   UrgentTaskListParams,
   UrgentTaskListResponse
 } from './repair';
@@ -98,9 +100,25 @@ export function fetchUrgentTaskList(params: UrgentTaskListParams) {
   });
 }
 /**
+ * 急修单详情（ele_repair）
+ * Method: GET
+ * 接口：/dashboard/repairOrder/getUrgentTaskInfo
+ * Query：repair_id 与 task_id 二选一
+ */
+export function fetchUrgentTaskInfo(params: UrgentTaskInfoParams) {
+  return request<UrgentTaskInfoResponse>({
+    url: '/dashboard/repairOrder/getUrgentTaskInfo',
+    method: 'get',
+    params,
+    headers: {}
+  });
+}
+/**
  * 急修订单录入（人工报障）
  * Method: POST
  * 接口：/dashboard/repairOrder/createUrgentRepair
+ * Body：elevator_id、syn 必填；is_tiring、user_id 可选
+ * 返回：repair_id、user_id（未指定维保人员时为 0）
  */
 export function createUrgentRepair(data: CreateUrgentRepairParams) {
   return request<CreateUrgentRepairResponse>({

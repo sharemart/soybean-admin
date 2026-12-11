@@ -80,6 +80,8 @@ interface ElevatorAsset {
   longitude?: string;
   total_floor?: number;
   is_online?: string;
+  /** 电梯维保状态：1正常、2停保、3临时停保 */
+  maintain_type?: number;
 }
 
 interface GetElevatorListParams {
@@ -87,6 +89,8 @@ interface GetElevatorListParams {
   elevator_number?: string;
   village_id?: number | string;
   company_id?: number | string;
+  /** 电梯维保状态：1正常、2停保、3临时停保 */
+  maintain_type?: number;
   page: number;
   limit: number;
 }
@@ -110,6 +114,20 @@ const searchName = ref('');
 const searchNumber = ref('');
 const selectedVillageId = ref<string | number>('');
 const selectedCompanyId = ref<string | number>('');
+const selectedMaintainType = ref<string | number>('');
+
+const maintainTypeOptions = [
+  { label: '全部维保状态', value: '' },
+  { label: '正常', value: 1 },
+  { label: '停保', value: 2 },
+  { label: '临时停保', value: 3 }
+];
+
+const maintainTypeMeta: Record<number, { label: string; className: string }> = {
+  1: { label: '正常', className: 'bg-emerald-500/10 text-emerald-500' },
+  2: { label: '停保', className: 'bg-rose-500/10 text-rose-500' },
+  3: { label: '临时停保', className: 'bg-amber-500/10 text-amber-600' }
+};
 
 // 选择器 Hook
 const {
@@ -162,6 +180,7 @@ const importModalOpen = ref(false);
 // 分页配置
 const currentPage = ref(1);
 const pageSize = ref(10);
+const pageSizeOptions = [10, 20, 50, 100];
 const totalItems = ref(0);
 
 // 计算属性
@@ -180,6 +199,7 @@ const loadElevatorList = async () => {
       elevator_number: searchNumber.value.trim() || undefined,
       village_id: selectedVillageId.value || undefined,
       company_id: selectedCompanyId.value || undefined,
+      maintain_type: selectedMaintainType.value === '' ? undefined : Number(selectedMaintainType.value),
       page: currentPage.value,
       limit: pageSize.value
     };
@@ -203,7 +223,8 @@ const loadElevatorList = async () => {
         iot_phone: `10648${Math.floor(Math.random() * 1000000)}`,
         iccid: `89860${Math.floor(Math.random() * 10000000000)}`,
         cert_status: CertStatus.VALID,
-        maintenance_status: 1,
+        maintain_type: Number(item.maintain_type) || undefined,
+        maintenance_status: Number(item.maintain_type) || 0,
         online_status: item.is_online === '1' ? OnlineStatus.ONLINE : OnlineStatus.OFFLINE
       }));
     } else {
@@ -224,12 +245,21 @@ const handlePageChange = (page: number) => {
   loadElevatorList();
 };
 
+const handlePageSizeChange = (event: Event) => {
+  const nextSize = Number((event.target as HTMLSelectElement).value);
+  if (!pageSizeOptions.includes(nextSize) || nextSize === pageSize.value) return;
+  pageSize.value = nextSize;
+  currentPage.value = 1;
+  loadElevatorList();
+};
+
 // 重置搜索
 const resetAll = () => {
   searchName.value = '';
   searchNumber.value = '';
   selectedVillageId.value = '';
   selectedCompanyId.value = '';
+  selectedMaintainType.value = '';
   currentPage.value = 1;
   loadElevatorList();
 };
@@ -598,7 +628,7 @@ const handleDownloadQrcode = async (asset: ElevatorAsset) => {
 const navigate = (path: string) => router.push(path);
 
 // ⭐ 监听搜索条件变化 - 重置选中状态
-watch([searchName, searchNumber, selectedVillageId, selectedCompanyId], () => {
+watch([searchName, searchNumber, selectedVillageId, selectedCompanyId, selectedMaintainType], () => {
   currentPage.value = 1;
   selectedIds.value = [];
   loadElevatorList();
@@ -666,6 +696,15 @@ defineExpose({ OnlineStatus });
           :width="200"
           :has-more="hasMore"
           @search="handleCompanySearch"
+        />
+
+        <!-- 维保状态选择 -->
+        <CustomSelect
+          v-model="selectedMaintainType"
+          :options="maintainTypeOptions"
+          placeholder="请选择维保状态"
+          :width="160"
+          :has-more="false"
         />
 
         <!-- 操作按钮 -->
@@ -847,16 +886,25 @@ defineExpose({ OnlineStatus });
               </td>
 
               <td class="px-6 py-4 text-center">
-                <span
-                  class="rounded-full px-2 py-0.5 font-black uppercase text-[9px]"
-                  :class="[
-                    asset.online_status === OnlineStatus.ONLINE
-                      ? 'bg-emerald-500/10 text-emerald-500'
-                      : 'bg-slate-200 text-slate-400'
-                  ]"
-                >
-                  {{ asset.online_status === OnlineStatus.ONLINE ? '在线' : '离线' }}
-                </span>
+                <div class="flex flex-col items-center gap-1">
+                  <span
+                    class="rounded-full px-2 py-0.5 font-black uppercase text-[9px]"
+                    :class="[
+                      asset.online_status === OnlineStatus.ONLINE
+                        ? 'bg-emerald-500/10 text-emerald-500'
+                        : 'bg-slate-200 text-slate-400'
+                    ]"
+                  >
+                    {{ asset.online_status === OnlineStatus.ONLINE ? '在线' : '离线' }}
+                  </span>
+                  <span
+                    v-if="asset.maintain_type && maintainTypeMeta[asset.maintain_type]"
+                    class="rounded-full px-2 py-0.5 font-black text-[9px]"
+                    :class="maintainTypeMeta[asset.maintain_type].className"
+                  >
+                    {{ maintainTypeMeta[asset.maintain_type].label }}
+                  </span>
+                </div>
               </td>
 
               <td class="sticky right-0 bg-inherit px-6 py-4 text-right shadow-[-10px_0_15px_rgba(0,0,0,0.02)]">
@@ -918,7 +966,18 @@ defineExpose({ OnlineStatus });
           </span>
         </div>
 
-        <div class="scale-90">
+        <div class="flex scale-90 items-center gap-3">
+          <label class="flex items-center gap-2 text-xs text-slate-500">
+            每页
+            <select
+              :value="pageSize"
+              class="border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              :disabled="isLoading"
+              @change="handlePageSizeChange"
+            >
+              <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }} 条</option>
+            </select>
+          </label>
           <PagePagination
             v-model:current="currentPage"
             :total="totalItems"
